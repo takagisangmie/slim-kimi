@@ -1,0 +1,6 @@
+.build/
+bin/
+dist/
+.slim-kimi/
+*.test
+*.exe
