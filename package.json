@@ -1,0 +1,30 @@
+{
+  "name": "@slim-kimi/monorepo",
+  "version": "2.10.1-slim.2",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build": "pnpm -r run build",
+    "build:packages": "pnpm -r --filter \"./packages/*\" run build",
+    "build:native": "pnpm --filter @moonshot-ai/kimi-code run build:native:sea",
+    "dev:cli": "pnpm -C apps/kimi-code run dev",
+    "typecheck": "pnpm run build:packages && pnpm -r --filter \"./packages/*\" run typecheck && pnpm --filter @moonshot-ai/kimi-code run typecheck",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "clean": "pnpm -r run clean"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.3",
+    "tsdown": "0.23.1",
+    "tsx": "^4.21.0",
+    "typescript": "7.0.2",
+    "typescript-legacy": "npm:typescript@6.0.2",
+    "vitest": "4.1.4",
+    "yaml": "^2.9.0"
+  },
+  "engines": {
+    "node": ">=24.16.0"
+  },
+  "packageManager": "pnpm@12.11.2"
+}

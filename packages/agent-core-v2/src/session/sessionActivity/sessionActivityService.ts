@@ -1,0 +1,385 @@
+import { Disposable, DisposableStore, toDisposable, type IDisposable } from '#/_base/di/lifecycle';
+import type { ServiceIdentifier } from '#/_base/di/instantiation';
+import {
+  type IAgentScopeHandle,
+} from '#/_base/di/scope';
+import { Emitter, type Event } from '#/_base/event';
+import { defineState } from '#/state/state';
+import { IEventBus } from '#/app/event/eventBus';
+import { IEventDispatcher } from '#/state/eventDispatcher';
+import { CoreLoopEvent, turnOutcomeReason } from '#/agent/loop/coreLoopEvent';
+import { IAgentLoopService } from '#/agent/loop/loop';
+import type { TurnEndReason } from '#/agent/loop/turnEvents';
+import { turnKey } from '#/agent/loop/turnOps';
+import { IAgentToolExecutorService } from '#/agent/toolExecutor/toolExecutor';
+import { TaskStarted, TaskTerminatedNotice } from '#/features/task/agent/taskOps';
+import { IAgentFullCompactionService } from '#/features/compaction/fullCompaction';
+import {
+  CompactionCancelled,
+  CompactionCompleted,
+  CompactionScheduleChanged,
+  CompactionStarted,
+} from '#/features/compaction/compactionOps';
+import { IAgentStateService } from '#/agent/state/agentState';
+import { IAgentLifecycleService, MAIN_AGENT_ID } from '#/session/agentLifecycle/agentLifecycle';
+import {
+  INTERACTION_TAG_SESSION_ID,
+  type Interaction,
+} from '#/human/interaction/interaction';
+import { interactions } from '#/human/interaction/facade';
+import { ISessionContext } from '#/session/sessionContext/sessionContext';
+import { ISessionStateService } from '#/session/state/sessionState';
+
+import {
+  ISessionActivityView,
+  type SessionActivityCause,
+  type SessionActivityChangedEvent,
+  type SessionActivityState,
+  type SessionPendingInteraction,
+  type SessionTurnOutcome,
+} from './sessionActivity';
+
+interface AgentWorkFold {
+  turnActive: boolean;
+  queueBusy: boolean;
+  background: ReadonlySet<string>;
+  compacting: boolean;
+  lastTurnReason?: SessionTurnOutcome;
+}
+
+export const sessionActivityFoldsKey = defineState<Map<string, AgentWorkFold>>(
+  'sessionActivity.folds',
+  () => new Map(),
+);
+export const sessionActivityCurrentKey = defineState<SessionActivityState>('sessionActivity.current', () => ({
+  busy: false,
+  mainTurnActive: false,
+  pendingInteraction: 'none',
+  lastTurnReason: undefined,
+}));
+
+export class SessionActivityView extends Disposable implements ISessionActivityView {
+  declare readonly _serviceBrand: undefined;
+
+  private readonly _onDidChange = this._register(new Emitter<SessionActivityChangedEvent>());
+  readonly onDidChange: Event<SessionActivityChangedEvent> = this._onDidChange.event;
+
+  private readonly agentSubscriptions = new Map<string, IDisposable>();
+  private readonly activeStepTurns = new Map<string, number>();
+  private activeAt = Date.now();
+
+  constructor(
+    @ISessionStateService private readonly states: ISessionStateService,
+    @IAgentLifecycleService private readonly agents: IAgentLifecycleService,
+    @ISessionContext private readonly ctx: ISessionContext,
+  ) {
+    super();
+    if (!this.states.has(sessionActivityFoldsKey)) this.states.contributeState(sessionActivityFoldsKey);
+    if (!this.states.has(sessionActivityCurrentKey)) this.states.contributeState(sessionActivityCurrentKey);
+    for (const agent of this.agents.list()) {
+      const handle = this.agents.handleOf(agent.agentId);
+      if (handle !== undefined) this.attachAgent(handle);
+    }
+    this.current = this.aggregate();
+    this._register(
+      this.agents.onDidCreateScope(({ handle }) => {
+        this.attachAgent(handle);
+        this.recompute('agent_lifecycle');
+      }),
+    );
+    this._register(
+      this.agents.onDidClose((agent) => {
+        this.agentSubscriptions.get(agent.agentId)?.dispose();
+        this.agentSubscriptions.delete(agent.agentId);
+        this.activeStepTurns.delete(agent.agentId);
+        if (this.folds.delete(agent.agentId)) this.recompute('agent_lifecycle');
+      }),
+    );
+    this._register(
+      toDisposable(
+        interactions.onDidChangePending(() => this.recompute('interaction')),
+      ),
+    );
+    this._register(
+      toDisposable(() => {
+        for (const subscription of this.agentSubscriptions.values()) subscription.dispose();
+        this.agentSubscriptions.clear();
+      }),
+    );
+  }
+
+  private get folds(): Map<string, AgentWorkFold> {
+    return this.states.get(sessionActivityFoldsKey);
+  }
+
+  private get current(): SessionActivityState {
+    return this.states.get(sessionActivityCurrentKey);
+  }
+
+  private set current(value: SessionActivityState) {
+    this.states.set(sessionActivityCurrentKey, value);
+  }
+
+  state(): SessionActivityState {
+    return this.current;
+  }
+
+  lastActiveAt(): number {
+    return this.activeAt;
+  }
+
+  private attachAgent(handle: IAgentScopeHandle): void {
+    if (this.folds.has(handle.id)) return;
+    this.folds.set(handle.id, seedFold(handle));
+    const bus = tryGet(handle, IEventBus);
+    if (bus === undefined) return;
+    const subscriptions = new DisposableStore();
+    const coreLoop = tryGet(handle, IAgentLoopService)?.loop;
+    if (coreLoop !== undefined && typeof coreLoop.onDidChangeQueue === 'function') {
+      subscriptions.add({
+        dispose: coreLoop.onDidChangeQueue(() => this.syncLoopWork(handle.id)),
+      });
+    }
+    const compaction = tryGet(handle, IAgentFullCompactionService);
+    if (compaction !== undefined && typeof compaction.onDidChangePendingManual === 'function') {
+      subscriptions.add(
+        compaction.onDidChangePendingManual(() => this.syncCompacting(handle.id)),
+      );
+    }
+    subscriptions.add(
+      bus.subscribe(CoreLoopEvent, (envelope) => {
+        const event = envelope.event;
+        if (event.type === 'prompt.submitted') {
+          this.syncLoopWork(handle.id);
+          return;
+        }
+        if (event.type === 'prompt.canceled') {
+          const retracted = event.startingTurnId !== undefined && this.activeStepTurns.get(handle.id) !== event.startingTurnId;
+          this.patchFold(handle.id, (fold) => ({
+            ...fold,
+            ...this.readLoopWork(handle.id, retracted ? false : fold.turnActive),
+          }));
+          if (retracted) {
+            const loop = tryGet(handle, IAgentLoopService)?.loop;
+            void loop?.waitForIdle().then(
+              () => this.syncLoopWork(handle.id),
+              () => this.syncLoopWork(handle.id),
+            );
+          }
+          return;
+        }
+        if (event.type === 'turn.started') {
+          if (event.promptOnly === true) {
+            this.markTurnStarted(handle.id, event.turnId);
+            return;
+          }
+          if (this.turnAlreadyEnding(handle.id, event.turnId)) return;
+          this.patchFold(handle.id, (fold) => ({ ...fold, ...this.readLoopWork(handle.id, true) }));
+          return;
+        }
+        if (event.type === 'step.started' || event.type === 'turn.resumed') {
+          this.markTurnStarted(handle.id, event.turnId);
+          return;
+        }
+        if (event.type !== 'turn.ended') return;
+        const hadActiveStep = this.activeStepTurns.get(handle.id) === event.turnId;
+        if (hadActiveStep) this.activeStepTurns.delete(handle.id);
+        const stillRunning = tryGet(handle, IAgentLoopService)?.loop?.state.status === 'running';
+        this.patchFold(handle.id, (fold) => ({
+          ...fold,
+          ...this.readLoopWork(handle.id, stillRunning),
+          lastTurnReason:
+            handle.id === MAIN_AGENT_ID && hadActiveStep
+              ? mapTurnReason(turnOutcomeReason(event.outcome))
+              : fold.lastTurnReason,
+        }));
+      }),
+    );
+    subscriptions.add(
+      bus.subscribe(TaskStarted, (event) =>
+        this.patchFold(handle.id, (fold) => ({
+          ...fold,
+          background: new Set(fold.background).add(event.info.taskId),
+        })),
+      ),
+    );
+    subscriptions.add(
+      bus.subscribe(TaskTerminatedNotice, (event) =>
+        this.patchFold(handle.id, (fold) => {
+          if (!fold.background.has(event.info.taskId)) return fold;
+          const background = new Set(fold.background);
+          background.delete(event.info.taskId);
+          return { ...fold, background };
+        }),
+      ),
+    );
+    const syncCompacting = (): void => this.syncCompacting(handle.id);
+    subscriptions.add(bus.subscribe(CompactionStarted, syncCompacting));
+    subscriptions.add(bus.subscribe(CompactionCompleted, syncCompacting));
+    subscriptions.add(bus.subscribe(CompactionCancelled, syncCompacting));
+    subscriptions.add(bus.subscribe(CompactionScheduleChanged, syncCompacting));
+    const dispatcher = tryGet(handle, IEventDispatcher);
+    if (dispatcher !== undefined) {
+      subscriptions.add(
+        dispatcher.afterRestore('sessionActivity', () => {
+          this.folds.set(handle.id, seedFold(handle));
+          this.recompute('agent_lifecycle');
+        }),
+      );
+    }
+    this.agentSubscriptions.set(handle.id, subscriptions);
+  }
+
+  private markTurnStarted(agentId: string, turnId: number): void {
+    this.activeStepTurns.set(agentId, turnId);
+    this.patchFold(agentId, (fold) => ({
+      ...fold,
+      ...this.readLoopWork(agentId, true),
+      lastTurnReason: agentId === MAIN_AGENT_ID ? undefined : fold.lastTurnReason,
+    }));
+  }
+
+  private turnAlreadyEnding(agentId: string, turnId: number): boolean {
+    const handle = this.agents.handleOf(agentId);
+    if (handle === undefined) return false;
+    const turn = tryGet(handle, IAgentLoopService)?.snapshot().turn;
+    return turn?.turnId === turnId && turn.ending;
+  }
+
+  private syncLoopWork(agentId: string): void {
+    this.patchFold(agentId, (fold) => ({ ...fold, ...this.readLoopWork(agentId, fold.turnActive) }));
+  }
+
+  private syncCompacting(agentId: string): void {
+    const handle = this.agents.handleOf(agentId);
+    if (handle === undefined) return;
+    const compacting = readCompacting(handle);
+    this.patchFold(agentId, (fold) => (fold.compacting === compacting ? fold : { ...fold, compacting }));
+  }
+
+  private readLoopWork(agentId: string, eventTurnActive: boolean): { turnActive: boolean; queueBusy: boolean } {
+    const handle = this.agents.handleOf(agentId);
+    if (handle === undefined) return { turnActive: eventTurnActive, queueBusy: false };
+    const state = tryGet(handle, IAgentLoopService)?.loop?.state;
+    if (state === undefined) return { turnActive: eventTurnActive, queueBusy: false };
+    const unannouncedTurn = state.turn !== undefined && !eventTurnActive;
+    return {
+      turnActive: eventTurnActive,
+      queueBusy: state.inbox.normal.length > 0 || unannouncedTurn,
+    };
+  }
+
+  private patchFold(agentId: string, patch: (fold: AgentWorkFold) => AgentWorkFold): void {
+    const previous = this.folds.get(agentId);
+    if (previous === undefined) return;
+    const next = patch(previous);
+    if (
+      previous.turnActive === next.turnActive &&
+      previous.queueBusy === next.queueBusy &&
+      previous.background === next.background &&
+      previous.compacting === next.compacting &&
+      previous.lastTurnReason === next.lastTurnReason
+    ) {
+      return;
+    }
+    this.folds.set(agentId, next);
+    let cause: SessionActivityCause | undefined;
+    if (!previous.turnActive && next.turnActive) cause = 'turn_started';
+    else if (previous.turnActive && !next.turnActive) cause = 'turn_ended';
+    else if (
+      previous.queueBusy !== next.queueBusy ||
+      previous.background.size !== next.background.size ||
+      previous.compacting !== next.compacting
+    ) {
+      cause = 'background';
+    }
+    else if (agentId === MAIN_AGENT_ID && previous.lastTurnReason !== next.lastTurnReason) {
+      cause = 'turn_ended';
+    }
+    if (cause !== undefined) this.recompute(cause);
+  }
+
+  private recompute(cause: SessionActivityCause): void {
+    const next = this.aggregate();
+    if (activityEquals(this.current, next)) return;
+    this.current = next;
+    this.activeAt = Date.now();
+    this._onDidChange.fire({ state: next, cause });
+  }
+
+  private aggregate(): SessionActivityState {
+    let busy = false;
+    for (const fold of this.folds.values()) {
+      if (fold.turnActive || fold.queueBusy || fold.background.size > 0 || fold.compacting) {
+        busy = true;
+        break;
+      }
+    }
+    return {
+      busy,
+      mainTurnActive: this.folds.get(MAIN_AGENT_ID)?.turnActive ?? false,
+      pendingInteraction: resolvePendingInteraction(
+        interactions.findAll({
+          resolved: false,
+          tags: { [INTERACTION_TAG_SESSION_ID]: this.ctx.sessionId },
+        }),
+      ),
+      lastTurnReason: this.folds.get(MAIN_AGENT_ID)?.lastTurnReason,
+    };
+  }
+}
+
+function tryGet<T>(handle: IAgentScopeHandle, id: ServiceIdentifier<T>): T | undefined {
+  try {
+    return handle.accessor.get(id);
+  } catch {
+    return undefined;
+  }
+}
+
+function readCompacting(handle: IAgentScopeHandle): boolean {
+  const compaction = tryGet(handle, IAgentFullCompactionService);
+  if (compaction === undefined) return false;
+  return compaction.compacting !== null || (compaction.pendingManual ?? null) !== null;
+}
+
+function seedFold(handle: IAgentScopeHandle): AgentWorkFold {
+  const loop = tryGet(handle, IAgentLoopService);
+  const toolExecutor = tryGet(handle, IAgentToolExecutorService);
+  const states = tryGet(handle, IAgentStateService);
+  const lastEnded =
+    handle.id === MAIN_AGENT_ID && states?.has(turnKey) === true
+      ? states.get(turnKey).lastEnded
+      : undefined;
+  const loopState = loop?.loop?.state;
+  return {
+    turnActive: loop?.snapshot().state === 'running',
+    queueBusy: loopState !== undefined && (loopState.inbox.normal.length > 0 || loopState.status === 'running'),
+    background: new Set(toolExecutor?.handlers().flatMap((handler) =>
+      handler.snapshot().fields.task === undefined ? [] : [handler.taskId]
+    ) ?? []),
+    compacting: readCompacting(handle),
+    lastTurnReason:
+      loop?.snapshot().state === 'running' ? undefined : mapTurnReason(lastEnded?.reason),
+  };
+}
+
+function mapTurnReason(reason: TurnEndReason | undefined): SessionTurnOutcome | undefined {
+  if (reason === undefined) return undefined;
+  return reason === 'completed' ? 'completed' : reason === 'cancelled' ? 'cancelled' : 'failed';
+}
+
+function resolvePendingInteraction(pending: readonly Interaction[]): SessionPendingInteraction {
+  if (pending.some((interaction) => interaction.kind === 'approval')) return 'approval';
+  if (pending.some((interaction) => interaction.kind === 'question')) return 'question';
+  return 'none';
+}
+
+function activityEquals(a: SessionActivityState, b: SessionActivityState): boolean {
+  return (
+    a.busy === b.busy &&
+    a.mainTurnActive === b.mainTurnActive &&
+    a.pendingInteraction === b.pendingInteraction &&
+    a.lastTurnReason === b.lastTurnReason
+  );
+}

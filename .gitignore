@@ -1,6 +1,10 @@
+node_modules/
+dist/
+dist-native/
 .build/
 bin/
-dist/
 .slim-kimi/
+coverage/
 *.test
 *.exe
+*.blob

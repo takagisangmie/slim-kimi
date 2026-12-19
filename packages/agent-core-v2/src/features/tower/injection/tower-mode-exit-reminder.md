@@ -1,0 +1,1 @@
+Tower mode is no longer active. The tower orchestration restrictions are lifted and your normal capabilities (including TodoList) are restored; TowerExec stays registered but refuses calls until tower mode is re-entered. The `.tower/` workspace state — comms, worktrees, and the activity log — is preserved on disk. Only the user can re-enter it (`/tower on`).
