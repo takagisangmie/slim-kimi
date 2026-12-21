@@ -14,7 +14,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        include:
+          - os: ubuntu-latest
+            target: linux-x64
+            src: apps/kimi-code/dist-native/bin/linux-x64/slim-kimi
+            dest: slim-kimi-linux-x64
+          - os: macos-latest
+            target: darwin-arm64
+            src: apps/kimi-code/dist-native/bin/darwin-arm64/slim-kimi
+            dest: slim-kimi-darwin-arm64
+          - os: windows-latest
+            target: win32-x64
+            src: apps/kimi-code/dist-native/bin/win32-x64/slim-kimi.exe
+            dest: slim-kimi-win32-x64.exe
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -36,45 +48,7 @@ jobs:
           pnpm --filter @moonshot-ai/kimi-code-account exec vitest run
           pnpm --filter @moonshot-ai/agent-core-v2 exec vitest run test/features/compaction/strategy.test.ts test/features/providerCatalog/config/envOverlay.test.ts test/features/providerCatalog/catalog/model/modelAuth.test.ts test/features/providerCatalog/catalog/model/completionBudget.test.ts test/agent/toolResultTruncation/toolResultTruncation.test.ts test/agent/toolExecutor/toolScheduler.test.ts
           pnpm --filter @moonshot-ai/kimi-code exec vitest run --project cli test/cli/options.test.ts test/cli/feature-map.test.ts test/cli/version.test.ts test/cli/main.test.ts test/native/build-scripts.test.ts test/scripts/native/manifest.test.ts
-      - name: Build and smoke-test Node 24 SEA binary
-        run: |
-          pnpm --filter @moonshot-ai/kimi-code run build:native:sea
-          pnpm --filter @moonshot-ai/kimi-code run test:native:smoke
-
-  release:
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: test
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-latest
-            target: linux-x64
-            src: apps/kimi-code/dist-native/bin/linux-x64/slim-kimi
-            dest: slim-kimi-linux-x64
-          - os: macos-latest
-            target: darwin-arm64
-            src: apps/kimi-code/dist-native/bin/darwin-arm64/slim-kimi
-            dest: slim-kimi-darwin-arm64
-          - os: windows-latest
-            target: win32-x64
-            src: apps/kimi-code/dist-native/bin/win32-x64/slim-kimi.exe
-            dest: slim-kimi-win32-x64.exe
-    runs-on: ${{ matrix.os }}
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "24"
-          cache: pnpm
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile --prefer-offline
-      - name: Build Node 24 SEA binary (${{ matrix.target }})
+      - name: Build and smoke-test Node 24 SEA binary (${{ matrix.target }})
         env:
           KIMI_CODE_BUILD_TARGET: ${{ matrix.target }}
         run: |
@@ -83,14 +57,16 @@ jobs:
           pnpm --filter @moonshot-ai/kimi-code run test:native:smoke
           mkdir -p dist
           cp "${{ matrix.src }}" "dist/${{ matrix.dest }}"
-      - uses: actions/upload-artifact@v4
+      - name: Upload release binary (${{ matrix.target }})
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@v4
         with:
           name: binary-${{ matrix.target }}
           path: dist/${{ matrix.dest }}
 
   publish-release:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: release
+    needs: test
     runs-on: ubuntu-latest
     permissions:
       contents: write
