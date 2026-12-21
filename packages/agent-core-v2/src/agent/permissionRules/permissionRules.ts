@@ -36,5 +36,27 @@ export interface IAgentPermissionRulesService {
   recordApprovalResult(record: PermissionApprovalResultRecord): void;
 }
 
+export const KIMI_PERMISSION_DENY_ENV = 'KIMI_PERMISSION_DENY';
+
+export const DENY_ALL_MUTATING_TOOLS: readonly string[] = [
+  'Write',
+  'Edit',
+  'MultiEdit',
+  'NotebookEdit',
+  'Bash',
+  'TaskStop',
+  'CronCreate',
+  'CronDelete',
+  'FetchURL',
+  'WebSearch',
+  'CreateGoal',
+  'SetGoalBudget',
+  'UpdateGoal',
+  'ExitPlanMode',
+  'Agent',
+  'AgentSwarm',
+  'TowerExec',
+];
+
 export const IAgentPermissionRulesService =
   createDecorator<IAgentPermissionRulesService>('agentPermissionRulesService');

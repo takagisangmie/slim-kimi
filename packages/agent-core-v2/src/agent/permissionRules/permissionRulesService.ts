@@ -4,7 +4,9 @@ import { IConfigService } from '#/app/config/config';
 import { IManagedPolicyService } from '#/app/managedPolicy/managedPolicy';
 import { IEventDispatcher } from '#/state/eventDispatcher';
 import {
+  DENY_ALL_MUTATING_TOOLS,
   IAgentPermissionRulesService,
+  KIMI_PERMISSION_DENY_ENV,
   type PermissionApprovalResultRecord,
   type PermissionRule,
 } from './permissionRules';
@@ -33,7 +35,17 @@ export class AgentPermissionRulesService implements IAgentPermissionRulesService
 
   get rules(): readonly PermissionRule[] {
     const managed = this.managedPolicy?.managedRules ?? [];
+    const envDenyRules: readonly PermissionRule[] =
+      process.env[KIMI_PERMISSION_DENY_ENV] === '1'
+        ? DENY_ALL_MUTATING_TOOLS.map((pattern) => ({
+            decision: 'deny' as const,
+            scope: 'session-runtime' as const,
+            pattern,
+            reason: 'Denied by --permission deny',
+          }))
+        : [];
     const rest = [
+      ...envDenyRules,
       ...this.agentState.get(permissionRulesKey).rules,
       ...this.projectRules.rules,
       ...readUserPermissionRules(this.config),

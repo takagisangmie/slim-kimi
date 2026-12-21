@@ -6,6 +6,11 @@ import { Readable } from 'node:stream';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  PromptSingleJsonWriter,
+  writeExperimentalVersion,
+  writeResumeHint,
+} from '#/cli/prompt-render';
+import {
   installPromptTerminationCleanup,
   readStdinText,
   resolvePromptInput,
@@ -150,6 +155,55 @@ describe('prompt input resolution', () => {
 
     expect(resolved.prompt).toBe('stdin prompt\n\n');
     expect(resolved.promptStdin).toBe(false);
+  });
+
+  it('buffers single-json output cleanly and suppresses version/resume noise in json mode', () => {
+    const stdout = writer();
+    const stderr = writer();
+    writeExperimentalVersion('2.10.1-slim.4', 'json', stdout, stderr);
+    const jsonWriter = new PromptSingleJsonWriter(stdout);
+    jsonWriter.setSessionId('ses_json');
+    jsonWriter.writeThinkingDelta();
+    jsonWriter.writeAssistantDelta('partial-leaked-');
+    jsonWriter.discardAssistant();
+    jsonWriter.writeAssistantDelta('Working...');
+    jsonWriter.writeToolCallDelta('call_1', 'Read', '{"path":"a.txt"}');
+    jsonWriter.writeToolCall('call_1', 'Read', { path: 'a.txt' });
+    jsonWriter.writeToolResult('call_1', 'file contents');
+    jsonWriter.writeAssistantDelta('Done.');
+    jsonWriter.finish();
+    writeResumeHint('ses_json', 'json', stdout, stderr);
+
+    expect(stderr.text()).toBe('');
+    const lines = stdout.text().trimEnd().split('\n');
+    expect(lines).toHaveLength(1);
+    expect(JSON.parse(lines[0]!)).toEqual({
+      type: 'result',
+      session_id: 'ses_json',
+      result: 'Working...Done.',
+      messages: [
+        {
+          role: 'assistant',
+          content: 'Working...',
+          tool_calls: [
+            {
+              type: 'function',
+              id: 'call_1',
+              function: { name: 'Read', arguments: '{"path":"a.txt"}' },
+            },
+          ],
+        },
+        {
+          role: 'tool',
+          tool_call_id: 'call_1',
+          content: 'file contents',
+        },
+        {
+          role: 'assistant',
+          content: 'Done.',
+        },
+      ],
+    });
   });
 
   it('wraps stdin stream errors with prompt context', async () => {

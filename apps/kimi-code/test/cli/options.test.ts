@@ -297,6 +297,26 @@ describe('CLI options parsing', () => {
       expect(opts.outputFormat).toBe('text');
     });
 
+    it('parses --print with a single positional prompt and --output-format json', () => {
+      const opts = parse(['--print', 'explain this repo', '--output-format', 'json']);
+      expect(opts.print).toBe(true);
+      expect(opts.prompt).toBe('explain this repo');
+      expect(opts.outputFormat).toBe('json');
+      expect(validateOptions(opts).uiMode).toBe('print');
+    });
+
+    it('rejects --dangerously-skip-permissions combined with --permission ask or deny', () => {
+      const denyOpts = parse(['--dangerously-skip-permissions', '--permission', 'deny']);
+      expect(() => validateOptions(denyOpts)).toThrow(OptionConflictError);
+      expect(() => validateOptions(denyOpts)).toThrow(
+        'Cannot combine --dangerously-skip-permissions with --permission ask or deny.',
+      );
+      const askOpts = parse(['--dangerously-skip-permissions', '--permission', 'ask']);
+      expect(() => validateOptions(askOpts)).toThrow(OptionConflictError);
+      const allowOpts = parse(['--dangerously-skip-permissions', '--permission', 'allow']);
+      expect(validateOptions(allowOpts).options.permission).toBe('allow');
+    });
+
     it('rejects --output-format outside prompt mode', () => {
       const opts = parse(['--output-format=stream-json']);
       expect(() => validateOptions(opts)).toThrow(OptionConflictError);

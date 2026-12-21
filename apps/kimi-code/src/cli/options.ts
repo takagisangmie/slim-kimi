@@ -111,6 +111,15 @@ export function validateOptions(
       `Invalid --permission "${String(opts.permission)}". Expected one of: allow, ask, deny.`,
     );
   }
+  if (
+    opts.dangerouslySkipPermissions === true &&
+    opts.permission !== undefined &&
+    opts.permission !== 'allow'
+  ) {
+    throw new OptionConflictError(
+      'Cannot combine --dangerously-skip-permissions with --permission ask or deny.',
+    );
+  }
   if (opts.maxTokens !== undefined && (!Number.isInteger(opts.maxTokens) || opts.maxTokens <= 0)) {
     throw new OptionConflictError('--max-tokens must be a positive integer.');
   }

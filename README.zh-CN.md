@@ -1,6 +1,6 @@
 # slim-kimi
 
-[English](README.md) · 2.10.1-slim.2 · MIT
+[English](README.md) · 2.10.1-slim.4 · MIT
 
 基于 Moonshot AI MIT 开源 `kimi-code` TypeScript Monorepo（`apps/kimi-code`、`@moonshot-ai/agent-core-v2`、`@moonshot-ai/core`、`@moonshot-ai/acp-server` 等核心工作区包）裁剪并打包为 Node.js 24 Single Executable Application (SEA) 的独立命令行编程助手。
 
@@ -27,7 +27,7 @@ slim-kimi acp
 | `anthropic` | Anthropic Messages（`/v1/messages`，带 `cache_control` 缓存断点） | `ANTHROPIC_API_KEY` |
 | `responses` | OpenAI Responses（`/v1/responses`，`store=false`） | `OPENAI_API_KEY` |
 
-- 可通过 `--base-url`、`KIMI_BASE_URL`、`OPENAI_BASE_URL`、`ANTHROPIC_BASE_URL` 指定端点（使用自定义/本地端点且无 OAuth 时可免登录运行，无密钥环境变量时兼容 `KIMI_API_KEY` 或回退为 `'unused'`）。
+- 可通过 `--base-url`、`KIMI_BASE_URL`、`OPENAI_BASE_URL`、`ANTHROPIC_BASE_URL` 指定端点（`--base-url` / `KIMI_BASE_URL` 优先于各服务商环境变量；使用自定义/本地端点且无 OAuth 时可免登录运行，无密钥环境变量时兼容 `KIMI_API_KEY` 或回退为 `'unused'`）。
 - 模型通过 `-m` / `--model` 或 `KIMI_MODEL` / `KIMI_MODEL_NAME` 指定。
 - **默认上下文与输出预算**：
   - 默认上下文窗口：**`500000`**（500K，可通过 `--context-window <n>`、`KIMI_CONTEXT_WINDOW` 或配置文件覆盖）。
@@ -42,12 +42,24 @@ slim-kimi acp
 - `--max-tokens <n>`：设置最大输出 token（默认 `131072`）。
 - `--permission <allow|ask|deny>`：权限模式（`allow` 自动批准，`ask` 询问确认，`deny` 拒绝修改/Shell/网络类工具）。
 - `--dangerously-skip-permissions`：`--permission allow` 的兼容别名。
-- `-p, --print`：无头单轮模式（`-p [prompt]` / `--print`）。
+- `-p, --print`：无头单轮模式（支持 `-p [prompt]`、`--print [prompt]`、`--stdin`、`--file <path>` 与管道 stdin）。
 - `--output-format <text|json|stream-json>`：单轮输出格式。
 - `-c, --continue` / `-S, --session [id]`：恢复上次或指定会话。
-- `--plan`：以计划模式启动。
-- `acp`：通过 stdio 启动 Agent Client Protocol (ACP) 服务。
-- `-V, --version`：输出 `slim-kimi 2.10.1-slim.2`。
+- `--plan` / `--agent` / `--agent-file` / `--add-dir` / `--skills-dir`：计划模式、自定义 Agent、附加工作区目录与显式技能目录。
+- `export` / `fork` / `provider` / `session` / `acp` / `doctor` / `migrate` / `import-sessions`：会话导出/分叉/列表、Provider 注册表与目录管理、stdio ACP 服务、配置诊断与迁移子命令。
+- `-V, --version`：输出 `slim-kimi 2.10.1-slim.4`。
+
+## Agent 工具、多 Agent 协作与扩展能力
+
+- **基础与工作区工具**：`Read`、`ReadMediaFile`、`Write`、`Edit`、`Bash`、`Glob`、`Grep`、`FetchURL`、`WebSearch`（配置搜索服务后可用）、`TodoList`、`AskUserQuestion`、`NotifyUser`、`ExitPlanMode`、`Skill`、`select_tools`。
+- **多 Agent / 团队协作（Teamwork）**：
+  - `Agent` 子代理调度（支持 `coder`、`explore`、`plan` 与自定义 `.agents/` / `~/.kimi-code/agents/*.md`、后台运行、`resume`、`TaskList`、`TaskOutput`、`TaskStop`、`WaitFor`）。
+  - `AgentSwarm` 并行多代理协作（通过 `/swarm on` 或 `/swarm <task>` 启用）。
+  - `TowerExec` 基于 Git Worktree 隔离的多 Agent 协同编排（通过 `/lab` 开启 Tower mode、`[experimental.cli] tower = true` 或 `KIMI_CODE_EXPERIMENTAL_TOWER=1` 启用，`/tower` 控制）。
+- **自主目标与定时任务**：`CreateGoal`、`GetGoal`、`SetGoalBudget`、`UpdateGoal`（`/goal`）、`CronCreate`、`CronList`、`CronDelete`。
+- **MCP、Skills 与 Hooks**：内置技能（`/mcp-config`、`/update-config`、`/custom-theme`、`/import-from-cc-codex`、`/sub-skill`、`write-goal`）、自定义技能（`--skills-dir` / `~/.kimi-code/skills`）、MCP（`stdio`/`http`/`sse`）与完整 20 个生命周期 Hook。
+- **Windows 受限 PATH 发现**：`Bash` 支持通过 `KIMI_SHELL_PATH`、`PATH`、`C:\Program Files\Git`、`C:\Program Files (x86)\Git`、`%LOCALAPPDATA%\Programs\Git`、`%LOCALAPPDATA%\Programs\PortableGit` 与 `C:\PortableGit` 自动发现 Git Bash。
+- **保留排除项**：遥测已空实现化、无 Moonshot/Kimi Cloud OAuth 登录墙与配额锁、不包含 Electron/Desktop/Web UI（`vis`、`web`、`remote-control`、`install-desktop`）及 CDN 自动更新（`upgrade`）。
 
 ## 长程可靠性与内存控制
 

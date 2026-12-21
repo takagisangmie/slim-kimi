@@ -25,7 +25,7 @@ import { toTerminalHyperlink } from '#/utils/terminal-hyperlink';
 import { restoreTerminalModes } from '#/utils/terminal-restore';
 import { resolveCommandPath } from '#/utils/process/resolve-command';
 
-import { applyCliEnvOverrides } from './cli-env-overrides';
+import { applyCliEnvOverrides, resolveCliModelAlias } from './cli-env-overrides';
 import type { CLIOptions } from './options';
 import { resolveAgentProfileSelection } from './agent-selection';
 import { resolveAdditionalDirs, resolveLaunchPaths } from './launch-paths';
@@ -125,12 +125,15 @@ export async function runShell(
   const tuiModeResolution = resolveTuiMode(tuiConfig.tuiMode);
   const animationFrameRateResolution = resolveAnimationFrameRate();
   const tuiDom = experimentalFeatureMap(await harness.getExperimentalFeatures())['tui_dom'] === true;
+  const effectiveModel = resolveCliModelAlias(opts, config.models as Readonly<Record<string, unknown>> | undefined);
+  const effectiveCliOptsBase: CLIOptions =
+    effectiveModel !== opts.model ? { ...opts, model: effectiveModel } : opts;
   const effectiveCliOpts: CLIOptions =
-    opts.dangerouslySkipPermissions === true || opts.permission === 'allow'
-      ? { ...opts, auto: true }
-      : opts.permission === 'ask'
-        ? { ...opts, auto: false, yolo: false }
-        : opts;
+    effectiveCliOptsBase.dangerouslySkipPermissions === true || effectiveCliOptsBase.permission === 'allow'
+      ? { ...effectiveCliOptsBase, auto: true }
+      : effectiveCliOptsBase.permission === 'ask' || effectiveCliOptsBase.permission === 'deny'
+        ? { ...effectiveCliOptsBase, auto: false, yolo: false }
+        : effectiveCliOptsBase;
   tui = new KimiTUI(harness, {
     cliOptions:
       effectiveCliOpts.worktree !== undefined ? { ...effectiveCliOpts, agentFiles: launchPaths.agentFiles } : effectiveCliOpts,

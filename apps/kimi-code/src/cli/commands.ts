@@ -214,11 +214,18 @@ export function createProgram(
     });
 
   program.argument('[args...]').action((args: string[]) => {
-    if (args.length > 0) {
+    const raw = program.opts<Record<string, unknown>>();
+    const positionalPrompt =
+      args.length === 1 &&
+      raw['print'] === true &&
+      raw['prompt'] === undefined &&
+      raw['stdin'] !== true &&
+      raw['file'] === undefined
+        ? args[0]
+        : undefined;
+    if (args.length > 0 && positionalPrompt === undefined) {
       program.error(`unknown command '${args[0]}'. See '${CLI_COMMAND_NAME} --help'.`);
     }
-
-    const raw = program.opts<Record<string, unknown>>();
 
     const rawSession = raw['session'] ?? raw['resume'];
     const sessionValue = rawSession === true ? '' : (rawSession as string | undefined);
@@ -243,7 +250,7 @@ export function createProgram(
       contextWindow: raw['contextWindow'] as number | undefined,
       outputFormat: raw['outputFormat'] as CLIOptions['outputFormat'],
       print: printFlag,
-      prompt: raw['prompt'] === true ? undefined : (raw['prompt'] as string | undefined),
+      prompt: positionalPrompt ?? (raw['prompt'] === true ? undefined : (raw['prompt'] as string | undefined)),
       promptStdin: raw['stdin'] === true,
       promptFile: raw['file'] as string | undefined,
       skillsDirs: raw['skillsDir'] as string[],

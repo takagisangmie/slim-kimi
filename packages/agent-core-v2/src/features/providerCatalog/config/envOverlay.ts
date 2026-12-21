@@ -121,6 +121,9 @@ export const kimiModelEnvOverlay: ConfigEffectiveOverlay = {
           ? parsePositiveInt(maxContextRaw, 'KIMI_MODEL_MAX_CONTEXT_SIZE')
           : undefined;
 
+    const explicitProviderType = normalizeProviderAlias(getEnv('KIMI_PROVIDER'));
+    const explicitBaseUrl = trimmed(getEnv('KIMI_BASE_URL'));
+
     const changed: string[] = [];
 
     if (model === undefined) {
@@ -138,6 +141,74 @@ export const kimiModelEnvOverlay: ConfigEffectiveOverlay = {
           }
           effective['models'] = validate('models', updatedModels);
           changed.push('models');
+        }
+      }
+      if (explicitProviderType !== undefined || explicitBaseUrl !== undefined) {
+        const models = asRecord(effective['models']);
+        const defaultAlias =
+          typeof effective['defaultModel'] === 'string' ? effective['defaultModel'] : undefined;
+        const baseModel =
+          defaultAlias !== undefined && defaultAlias in models
+            ? asRecord(models[defaultAlias])
+            : undefined;
+        if (baseModel !== undefined) {
+          const providers = asRecord(effective['providers']);
+          const baseProviderId =
+            typeof baseModel['provider'] === 'string' ? baseModel['provider'] : undefined;
+          const baseProvider =
+            baseProviderId !== undefined ? asRecord(providers[baseProviderId]) : {};
+          const envProvider = asRecord(providers[ENV_MODEL_PROVIDER_KEY]);
+          const providerType =
+            typeof envProvider['type'] === 'string'
+              ? envProvider['type']
+              : (explicitProviderType ??
+                (typeof baseProvider['type'] === 'string' ? baseProvider['type'] : 'kimi'));
+          const endpointFromType = resolveProviderEndpoint(providerType, envBagOf(getEnv));
+          const providerBaseUrl =
+            typeof envProvider['baseUrl'] === 'string' && envProvider['baseUrl'].length > 0
+              ? envProvider['baseUrl']
+              : (explicitBaseUrl ??
+                endpointFromType.baseUrl ??
+                (typeof baseProvider['baseUrl'] === 'string' ? baseProvider['baseUrl'] : undefined));
+          const providerPatch: Record<string, unknown> = {};
+          if (envProvider['type'] === undefined) providerPatch['type'] = providerType;
+          if (providerBaseUrl !== undefined && envProvider['baseUrl'] === undefined) {
+            providerPatch['baseUrl'] = providerBaseUrl;
+          }
+          if (envProvider['apiKey'] === undefined && envProvider['apiKeyEnv'] === undefined) {
+            const resolvedKey =
+              trimmed(getEnv('KIMI_MODEL_API_KEY')) ??
+              trimmed(endpointFromType.apiKey) ??
+              trimmed(getEnv('KIMI_API_KEY')) ??
+              (typeof baseProvider['apiKey'] === 'string' ? baseProvider['apiKey'] : undefined);
+            if (resolvedKey !== undefined) {
+              providerPatch['apiKey'] = resolvedKey;
+            } else if (typeof baseProvider['apiKeyEnv'] === 'string') {
+              providerPatch['apiKeyEnv'] = baseProvider['apiKeyEnv'];
+            } else if (providerBaseUrl !== undefined) {
+              providerPatch['apiKey'] = 'unused';
+            }
+          }
+          const nextAlias: Record<string, unknown> = {
+            ...baseModel,
+            provider: ENV_MODEL_PROVIDER_KEY,
+          };
+          delete nextAlias['providerId'];
+          delete nextAlias['baseUrl'];
+          effective['models'] = validate('models', {
+            ...models,
+            [ENV_MODEL_ALIAS_KEY]: nextAlias,
+          });
+          if (!changed.includes('models')) changed.push('models');
+          if (Object.keys(providerPatch).length > 0) {
+            effective['providers'] = validate('providers', {
+              ...providers,
+              [ENV_MODEL_PROVIDER_KEY]: { ...envProvider, ...providerPatch },
+            });
+            changed.push('providers');
+          }
+          effective['defaultModel'] = ENV_MODEL_ALIAS_KEY;
+          changed.push('defaultModel');
         }
       }
       const modelOverrides = collectModelOverrides(effective['modelOverrides'], {
@@ -187,17 +258,15 @@ export const kimiModelEnvOverlay: ConfigEffectiveOverlay = {
 
     const providers = asRecord(effective['providers']);
     const envProvider = asRecord(providers[ENV_MODEL_PROVIDER_KEY]);
-    const explicitProviderType = normalizeProviderAlias(getEnv('KIMI_PROVIDER'));
     const providerType =
       typeof envProvider['type'] === 'string'
         ? envProvider['type']
         : (explicitProviderType ?? 'kimi');
-    const explicitBaseUrl = trimmed(getEnv('KIMI_BASE_URL'));
     const endpointFromType = resolveProviderEndpoint(providerType, envBagOf(getEnv));
     const providerBaseUrl =
       typeof envProvider['baseUrl'] === 'string' && envProvider['baseUrl'].length > 0
         ? envProvider['baseUrl']
-        : (endpointFromType.baseUrl ?? explicitBaseUrl);
+        : (explicitBaseUrl ?? endpointFromType.baseUrl);
     const providerPatch: Record<string, unknown> = {};
     if (envProvider['type'] === undefined) providerPatch['type'] = providerType;
     if (providerBaseUrl !== undefined && envProvider['baseUrl'] === undefined) {

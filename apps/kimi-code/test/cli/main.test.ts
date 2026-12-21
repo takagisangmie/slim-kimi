@@ -576,4 +576,29 @@ describe('main entry command handling', () => {
     expect(mocks.runUpdatePreflight).not.toHaveBeenCalled();
     expect(promptToken).toBeUndefined();
   });
+
+  it('allows bare --print when stdin is piped (isTTY !== true) and resolves stdin before validation', async () => {
+    const opts: CLIOptions = { ...defaultOpts(), print: true, prompt: undefined };
+    const stdinOpts: CLIOptions = { ...opts, promptStdin: true };
+    const resolvedOpts: CLIOptions = { ...opts, prompt: 'piped prompt\n', promptStdin: false };
+    const originalIsTTY = process.stdin.isTTY;
+    Object.defineProperty(process.stdin, 'isTTY', { value: false, configurable: true });
+    try {
+      mocks.validateOptions
+        .mockReturnValueOnce({ options: stdinOpts, uiMode: 'print' })
+        .mockReturnValueOnce({ options: resolvedOpts, uiMode: 'print' });
+      mocks.resolvePromptInput.mockResolvedValueOnce(resolvedOpts);
+      mocks.runPrompt.mockResolvedValue(void 0);
+
+      const exitCode = await runHandleMainCommand(opts);
+
+      expect(exitCode).toBeNull();
+      expect(validateOptions).toHaveBeenNthCalledWith(1, stdinOpts);
+      expect(mocks.resolvePromptInput).toHaveBeenCalledWith(stdinOpts);
+      expect(validateOptions).toHaveBeenNthCalledWith(2, resolvedOpts);
+      expect(runPrompt).toHaveBeenCalledWith(resolvedOpts, '0.0.1-alpha.2');
+    } finally {
+      Object.defineProperty(process.stdin, 'isTTY', { value: originalIsTTY, configurable: true });
+    }
+  });
 });

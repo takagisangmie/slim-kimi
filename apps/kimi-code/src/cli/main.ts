@@ -1,3 +1,5 @@
+import { fstatSync } from 'node:fs';
+
 import {
   ErrorCodes,
   flushDiagnosticLogs,
@@ -6,7 +8,7 @@ import {
   log,
   resolveGlobalLogPath,
   resolveKimiHome,
-} from '@moonshot-ai/kimi-code-sdk';
+} from '@moonshot-ai/kimi-code-sdk/lite';
 import { takeProgramResumeToken } from '@moonshot-ai/pi-tui';
 
 import { PROCESS_NAME } from '#/constant/app';
@@ -32,6 +34,15 @@ export interface MainCommandOutcome {
   readonly headlessCompleted: boolean;
 }
 
+function hasPipedStdin(): boolean {
+  if (process.stdin.isTTY === true) return false;
+  try {
+    return !fstatSync(0).isCharacterDevice();
+  } catch {
+    return false;
+  }
+}
+
 export async function handleMainCommand(
   opts: CLIOptions,
   version: string,
@@ -40,7 +51,15 @@ export async function handleMainCommand(
   let validated: ReturnType<typeof validateOptions>;
   startupTrace('main:enter');
   try {
-    validated = validateOptions(opts);
+    const initialOpts =
+      opts.print === true &&
+      opts.prompt === undefined &&
+      opts.promptStdin !== true &&
+      opts.promptFile === undefined &&
+      hasPipedStdin()
+        ? { ...opts, promptStdin: true }
+        : opts;
+    validated = validateOptions(initialOpts);
     if (validated.uiMode === 'print') {
       const resolvedInput = await resolvePromptInput(validated.options);
       validated = validateOptions(resolvedInput);

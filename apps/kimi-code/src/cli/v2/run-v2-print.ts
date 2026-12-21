@@ -586,6 +586,12 @@ async function runNativeTurn(
   const subscription = bus.subscribe((event: Event2<any>) => {
     dispatchNativeEvent(writer, event, stderr, toolStatuses);
   });
+  let finished = false;
+  const finishOnce = (): void => {
+    if (finished) return;
+    finished = true;
+    writer.finish();
+  };
   try {
     const { id } = loop.submit({
       role: 'user',
@@ -594,7 +600,7 @@ async function runNativeTurn(
     });
     const turn = await loop.waitPrompt(id, 'launched');
     if (turn === undefined) {
-      writer.finish();
+      finishOnce();
       const completion = await loop.waitPrompt(id, 'completed');
       throw new Error(
         completion.state === 'blocked'
@@ -631,7 +637,7 @@ async function runNativeTurn(
         });
       } catch (error) {
         if (error instanceof PrintSteeredTurnFailedError) {
-          writer.finish();
+          finishOnce();
           throw error;
         }
         stderr.write(
@@ -640,13 +646,13 @@ async function runNativeTurn(
           }\n`,
         );
       }
-      writer.finish();
+      finishOnce();
       return;
     }
-    writer.finish();
+    finishOnce();
     throw new Error(formatNativeTurnFailure(result));
   } catch (error) {
-    writer.finish();
+    finishOnce();
     throw error instanceof Error ? error : new Error(String(error));
   } finally {
     projectedSubscription.dispose();

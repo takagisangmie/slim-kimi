@@ -60,7 +60,7 @@ describe('kimi acp', () => {
     expect(optsArg).toEqual(
       expect.objectContaining({
         homeDir: getDataDir(),
-        agentInfo: { name: 'Kimi Code CLI', version: expect.any(String) },
+        agentInfo: { name: 'slim-kimi', version: expect.any(String) },
       }),
     );
     expect(finalizeHeadlessRun).toHaveBeenCalledTimes(1);

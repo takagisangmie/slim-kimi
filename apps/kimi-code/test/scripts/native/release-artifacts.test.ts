@@ -19,7 +19,7 @@ const manifestScript = resolve(appRoot, 'scripts/native/produce-manifest.mjs');
 const artifactsDir = resolve(appRoot, 'dist-native/artifacts');
 const onWindows = process.platform === 'win32';
 const target = onWindows ? 'win32-test-zip-artifact' : 'test-zip-artifact';
-const executableName = onWindows ? 'kimi.exe' : 'kimi';
+const executableName = onWindows ? 'slim-kimi.exe' : 'slim-kimi';
 const bareBinaryName = onWindows ? `kimi-code-${target}.exe` : `kimi-code-${target}`;
 const fakeBinary = resolve(appRoot, 'dist-native/bin', target, executableName);
 
@@ -177,7 +177,7 @@ describe('native release artifacts', () => {
     try {
       const binaryContent = Buffer.from('fake windows binary');
       const zip = new ZipFile();
-      zip.addBuffer(binaryContent, 'kimi.exe');
+      zip.addBuffer(binaryContent, 'slim-kimi.exe');
       zip.end();
       await pipeline(
         zip.outputStream,

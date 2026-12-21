@@ -55,7 +55,7 @@ test('kimi -p chains saved exchanges with -S and -c and rejects a concurrent wri
   expect(firstOutput).toMatchObject([
     { role: 'meta', type: 'system.version', version: expect.any(String) },
     { role: 'assistant', content: 'First answer' },
-    { role: 'meta', type: 'session.resume_hint', session_id: sessionId, command: `kimi -r ${sessionId}` },
+    { role: 'meta', type: 'session.resume_hint', session_id: sessionId, command: `slim-kimi -r ${sessionId}` },
   ]);
 
   const owner = startPrint(testHome, ['-S', sessionId, '-p', 'Remember the second exchange.']);
@@ -81,7 +81,7 @@ test('kimi -p chains saved exchanges with -S and -c and rejects a concurrent wri
   expect(records(owner)).toMatchObject([
     { role: 'meta', type: 'system.version', version: expect.any(String) },
     { role: 'assistant', content: 'Second answer' },
-    { role: 'meta', type: 'session.resume_hint', session_id: sessionId, command: `kimi -r ${sessionId}` },
+    { role: 'meta', type: 'session.resume_hint', session_id: sessionId, command: `slim-kimi -r ${sessionId}` },
   ]);
 
   const continued = startPrint(testHome, ['-c', '-p', 'Recall both exchanges.']);
@@ -89,7 +89,7 @@ test('kimi -p chains saved exchanges with -S and -c and rejects a concurrent wri
   expect(records(continued)).toMatchObject([
     { role: 'meta', type: 'system.version', version: expect.any(String) },
     { role: 'assistant', content: 'Third answer' },
-    { role: 'meta', type: 'session.resume_hint', session_id: sessionId, command: `kimi -r ${sessionId}` },
+    { role: 'meta', type: 'session.resume_hint', session_id: sessionId, command: `slim-kimi -r ${sessionId}` },
   ]);
   expect(model.requests('main')).toHaveLength(3);
   const request = model.requests('main')[2]!;
@@ -124,7 +124,7 @@ test.for([
     { type: 'goal.summary', status, goalId: expect.any(String), reason: null, turnsUsed: expect.any(Number), tokensUsed: expect.any(Number), wallClockMs: expect.any(Number) },
     { role: 'meta', type: 'session.resume_hint', session_id: expect.any(String) },
   ]);
-  expect(output.at(-1)).toMatchObject({ command: `kimi -r ${String(output.at(-1)!['session_id'])}` });
+  expect(output.at(-1)).toMatchObject({ command: `slim-kimi -r ${String(output.at(-1)!['session_id'])}` });
   expect(model.requests('main')).toHaveLength(2);
   expect(model.requests('main')[0]!.userTextsSinceReply).toEqual([objective]);
 });

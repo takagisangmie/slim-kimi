@@ -1,6 +1,6 @@
 # slim-kimi
 
-[简体中文](README.zh-CN.md) · 2.10.1-slim.2 · MIT
+[简体中文](README.zh-CN.md) · 2.10.1-slim.4 · MIT
 
 A trimmed, standalone terminal coding agent compiled directly from Moonshot AI's MIT-licensed `kimi-code` TypeScript monorepo (`apps/kimi-code`, `@moonshot-ai/agent-core-v2`, `@moonshot-ai/core`, `@moonshot-ai/acp-server`, and supporting packages) into a self-contained Node.js 24 Single Executable Application (SEA).
 
@@ -27,7 +27,7 @@ slim-kimi acp
 | `anthropic` | Anthropic Messages (`/v1/messages`, ephemeral `cache_control` breakpoints) | `ANTHROPIC_API_KEY` |
 | `responses` | OpenAI Responses (`/v1/responses`, `store=false`) | `OPENAI_API_KEY` |
 
-- Endpoints may also be set via `--base-url`, `KIMI_BASE_URL`, `OPENAI_BASE_URL`, or `ANTHROPIC_BASE_URL` (local/custom endpoints without OAuth work without an account login, falling back to `KIMI_API_KEY` or `'unused'` when no key is required).
+- Endpoints may also be set via `--base-url`, `KIMI_BASE_URL`, `OPENAI_BASE_URL`, or `ANTHROPIC_BASE_URL` (with `--base-url` / `KIMI_BASE_URL` taking precedence over provider-specific env vars; local/custom endpoints without OAuth work without an account login, falling back to `KIMI_API_KEY` or `'unused'` when no key is required).
 - Model selection uses `-m` / `--model` or `KIMI_MODEL` / `KIMI_MODEL_NAME`.
 - **Context & output defaults**:
   - Default context window: **`500000`** tokens (overridable via `--context-window <n>`, `KIMI_CONTEXT_WINDOW`, or config).
@@ -42,12 +42,24 @@ slim-kimi acp
 - `--max-tokens <n>`: Override max output tokens (default `131072`).
 - `--permission <allow|ask|deny>`: Set tool permission mode (`allow` = auto, `ask` = interactive/manual approval, `deny` = manual + deny mutating/shell/network tools).
 - `--dangerously-skip-permissions`: Alias for `--permission allow`.
-- `-p, --print`: Non-interactive single-prompt mode (`-p [prompt]` / `--print`).
+- `-p, --print`: Non-interactive single-prompt mode (`-p [prompt]`, `--print [prompt]`, `--stdin`, `--file <path>`, or piped stdin).
 - `--output-format <text|json|stream-json>`: Print-mode output format.
 - `-c, --continue` / `-S, --session [id]`: Resume previous or specific session.
-- `--plan`: Start in plan mode.
-- `acp`: Start Agent Client Protocol (ACP) JSON-RPC server over stdio.
-- `-V, --version`: Print `slim-kimi 2.10.1-slim.2`.
+- `--plan` / `--agent` / `--agent-file` / `--add-dir` / `--skills-dir`: Plan mode, custom agent profiles, additional workspace directories, and explicit skill directories.
+- `export` / `fork` / `provider` / `session` / `acp` / `doctor` / `migrate` / `import-sessions`: Session management, provider catalog/registry management, ACP JSON-RPC server over stdio, config validation, and migration subcommands.
+- `-V, --version`: Print `slim-kimi 2.10.1-slim.4`.
+
+## Agent tools, teamwork & extensibility
+
+- **Core & workspace tools**: `Read`, `ReadMediaFile`, `Write`, `Edit`, `Bash`, `Glob`, `Grep`, `FetchURL`, `WebSearch` (when search endpoint is configured), `TodoList`, `AskUserQuestion`, `NotifyUser`, `ExitPlanMode`, `Skill`, `select_tools`.
+- **Multi-agent / Teamwork**:
+  - `Agent` subagent spawning (`coder`, `explore`, `plan`, custom `.agents/` / `~/.kimi-code/agents/*.md`, background execution, `resume`, `TaskList`, `TaskOutput`, `TaskStop`, `WaitFor`).
+  - `AgentSwarm` parallel multi-agent execution (toggled via `/swarm on` or `/swarm <task>`).
+  - `TowerExec` worktree-isolated multi-agent orchestration (enable via `/lab` -> Tower mode, `[experimental.cli] tower = true`, or `KIMI_CODE_EXPERIMENTAL_TOWER=1`, controlled via `/tower`).
+- **Autonomous goals & schedules**: `CreateGoal`, `GetGoal`, `SetGoalBudget`, `UpdateGoal` (`/goal`), `CronCreate`, `CronList`, `CronDelete`.
+- **MCP, Skills & Hooks**: Builtin skills (`/mcp-config`, `/update-config`, `/custom-theme`, `/import-from-cc-codex`, `/sub-skill`, `write-goal`), custom skills (`--skills-dir` / `~/.kimi-code/skills`), MCP (`stdio`/`http`/`sse`), and all 20 lifecycle hooks (`PreToolUse`, `PostToolUse`, `SubagentStart`, `PreCompact`, etc.).
+- **Windows restricted-PATH discovery**: `Bash` discovers `Git Bash` via `KIMI_SHELL_PATH`, `PATH`, `C:\Program Files\Git`, `C:\Program Files (x86)\Git`, `%LOCALAPPDATA%\Programs\Git`, `%LOCALAPPDATA%\Programs\PortableGit`, and `C:\PortableGit`.
+- **Intentionally excluded upstream features**: Telemetry (`@moonshot-ai/kimi-telemetry` no-ops), Moonshot/Kimi Cloud OAuth & quota lock-in, Electron/Desktop/Web UI (`vis`, `web`, `remote-control`, `install-desktop`), and CDN auto-update (`upgrade`).
 
 ## Long-horizon & reliability design
 

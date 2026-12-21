@@ -2097,7 +2097,7 @@ describe('goal pause classification on provider errors', () => {
 
     expect(goal).toMatchObject({
       status: 'paused',
-      terminalReason: 'Paused after provider safety policy block',
+      terminalReason: 'Paused after upstream provider filter',
     });
   });
 });

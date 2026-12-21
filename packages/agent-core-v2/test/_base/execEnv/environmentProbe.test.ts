@@ -63,6 +63,16 @@ describe('probeHostEnvironment', () => {
     expect(host.env).toEqual({ PATH: 'C:\\Windows\\System32' });
   });
 
+  it('discovers PortableGit under LOCALAPPDATA when PATH is restricted on Windows', async () => {
+    const portableBash = 'C:\\Users\\me\\AppData\\Local\\Programs\\PortableGit\\bin\\bash.exe';
+    const host = stubDeps({
+      platform: 'win32',
+      env: { PATH: 'C:\\Windows\\System32', LOCALAPPDATA: 'C:\\Users\\me\\AppData\\Local' },
+      existingPaths: [portableBash],
+    });
+    await expect(probeHostEnvironment(host)).resolves.toMatchObject({ shellPath: portableBash });
+  });
+
   it('does not reuse or replace the default Node probe for a scoped Windows shell', async () => {
     const parent = probeHostEnvironmentFromNode();
     const explicit = probeHostEnvironmentFromNode(process.execPath);

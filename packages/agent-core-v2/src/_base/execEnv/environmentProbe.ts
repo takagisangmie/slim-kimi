@@ -158,10 +158,21 @@ async function* windowsGitBashCandidates(deps: WindowsGitProbe): AsyncGenerator<
 }
 
 export function standardWindowsGitRoots(env: NodeJS.ProcessEnv): string[] {
-  const roots = ['C:\\Program Files\\Git', 'C:\\Program Files (x86)\\Git'];
+  const candidates: string[] = [];
+  const programFiles = env['ProgramFiles']?.trim();
+  const programFilesX86 = env['ProgramFiles(x86)']?.trim();
+  if (programFiles) candidates.push(nodePath.win32.join(programFiles, 'Git'));
+  if (programFilesX86) candidates.push(nodePath.win32.join(programFilesX86, 'Git'));
+  candidates.push('C:\\Program Files\\Git', 'C:\\Program Files (x86)\\Git');
   const localAppData = env['LOCALAPPDATA']?.trim();
-  if (localAppData) roots.push(nodePath.win32.join(localAppData, 'Programs', 'Git'));
-  return roots;
+  if (localAppData) {
+    candidates.push(
+      nodePath.win32.join(localAppData, 'Programs', 'Git'),
+      nodePath.win32.join(localAppData, 'Programs', 'PortableGit'),
+    );
+  }
+  candidates.push('C:\\PortableGit');
+  return [...dedupeWindowsPaths(candidates)];
 }
 
 async function readGitExecPath(

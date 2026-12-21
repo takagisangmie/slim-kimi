@@ -108,6 +108,60 @@ describe('kimiModelEnvOverlay.apply', () => {
     });
   });
 
+  it('prefers KIMI_BASE_URL over provider-specific endpoint env vars like OPENAI_BASE_URL', () => {
+    const effective: Record<string, unknown> = {};
+    apply(effective, {
+      KIMI_PROVIDER: 'openai',
+      KIMI_BASE_URL: 'http://127.0.0.1:9999/v1',
+      OPENAI_BASE_URL: 'https://api.openai.com/v1',
+      OPENAI_API_KEY: 'sk-test',
+      KIMI_MODEL_NAME: 'gpt-4o',
+    });
+    expect((effective['providers'] as Record<string, unknown>)[ENV_MODEL_PROVIDER_KEY]).toEqual({
+      type: 'openai',
+      baseUrl: 'http://127.0.0.1:9999/v1',
+      apiKey: 'sk-test',
+    });
+  });
+
+  it('applies KIMI_PROVIDER and KIMI_BASE_URL to existing defaultModel when KIMI_MODEL_NAME is unset', () => {
+    const effective: Record<string, unknown> = {
+      defaultModel: 'my-alias',
+      models: {
+        'my-alias': {
+          provider: 'orig-provider',
+          model: 'claude-sonnet-4-20250514',
+          maxContextSize: 200000,
+          capabilities: ['thinking'],
+        },
+      },
+      providers: {
+        'orig-provider': {
+          type: 'kimi',
+          baseUrl: 'https://api.moonshot.ai/v1',
+          apiKey: 'orig-key',
+        },
+      },
+    };
+    const changed = apply(effective, {
+      KIMI_PROVIDER: 'anthropic',
+      KIMI_BASE_URL: 'http://127.0.0.1:8080',
+    });
+    expect(changed).toEqual(expect.arrayContaining(['models', 'providers', 'defaultModel']));
+    expect(effective['defaultModel']).toBe(ENV_MODEL_ALIAS_KEY);
+    expect((effective['models'] as Record<string, unknown>)[ENV_MODEL_ALIAS_KEY]).toEqual({
+      provider: ENV_MODEL_PROVIDER_KEY,
+      model: 'claude-sonnet-4-20250514',
+      maxContextSize: 200000,
+      capabilities: ['thinking'],
+    });
+    expect((effective['providers'] as Record<string, unknown>)[ENV_MODEL_PROVIDER_KEY]).toEqual({
+      type: 'anthropic',
+      baseUrl: 'http://127.0.0.1:8080',
+      apiKey: 'orig-key',
+    });
+  });
+
   it('keeps an existing env-provider type and baseUrl untouched', () => {
     const effective: Record<string, unknown> = {
       providers: {

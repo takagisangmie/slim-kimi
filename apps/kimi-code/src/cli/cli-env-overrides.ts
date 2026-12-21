@@ -10,15 +10,26 @@ export function normalizeCliProvider(raw: string | undefined): 'anthropic' | 'op
   return undefined;
 }
 
+export const KIMI_PERMISSION_DENY_ENV = 'KIMI_PERMISSION_DENY';
+
 export function applyCliEnvOverrides(
   opts: Partial<
     Pick<
       CLIOptions,
-      'provider' | 'baseUrl' | 'model' | 'maxTokens' | 'contextWindow'
+      'provider' | 'baseUrl' | 'model' | 'maxTokens' | 'contextWindow' | 'permission' | 'dangerouslySkipPermissions'
     >
   >,
   env: Record<string, string | undefined> = process.env,
 ): void {
+  if (opts.permission === 'deny') {
+    env[KIMI_PERMISSION_DENY_ENV] = '1';
+  } else if (
+    opts.dangerouslySkipPermissions === true ||
+    opts.permission === 'allow' ||
+    opts.permission === 'ask'
+  ) {
+    delete env[KIMI_PERMISSION_DENY_ENV];
+  }
   if (opts.contextWindow !== undefined) {
     env['KIMI_CONTEXT_WINDOW'] = String(opts.contextWindow);
   }
@@ -36,7 +47,11 @@ export function applyCliEnvOverrides(
   }
   if (
     opts.model !== undefined &&
-    (provider !== undefined || opts.baseUrl !== undefined || env['KIMI_PROVIDER'] !== undefined)
+    (provider !== undefined ||
+      opts.baseUrl !== undefined ||
+      env['KIMI_PROVIDER'] !== undefined ||
+      env['KIMI_BASE_URL'] !== undefined ||
+      env['KIMI_MODEL_BASE_URL'] !== undefined)
   ) {
     env['KIMI_MODEL_NAME'] = opts.model;
   }

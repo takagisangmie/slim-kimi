@@ -135,7 +135,6 @@ export class PromptSingleJsonWriter implements PromptTurnWriter {
 
   writeAssistantDelta(delta: string): void {
     this.currentAssistantText += delta;
-    this.assistantText += delta;
   }
 
   writeHookResult(event: HookResultEventLike): void {
@@ -212,6 +211,7 @@ export class PromptSingleJsonWriter implements PromptTurnWriter {
 
   flushAssistant(): void {
     if (this.currentAssistantText.length === 0 && this.toolCalls.length === 0) return;
+    this.assistantText += this.currentAssistantText;
     this.messages.push({
       role: 'assistant',
       content: this.currentAssistantText.length > 0 ? this.currentAssistantText : undefined,

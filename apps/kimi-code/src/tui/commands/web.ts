@@ -1,8 +1,10 @@
+import { isSea } from 'node:sea';
 import chalk from 'chalk';
 
 import { splitTokenFragment } from '#/cli/sub/web/access-urls';
 import { getVersion } from '#/cli/version';
 import { CLI_MSH_PLATFORM, CLI_USER_AGENT_PRODUCT } from '#/constant/app';
+import { getNativeWebAssetsDir } from '#/native/web-assets';
 import {
   buildRemoteControlUrl,
   formatRemoteControlAlreadyRunning,
@@ -25,6 +27,10 @@ import { formatErrorMessage } from '../utils/event-payload';
 import type { SlashCommandHost } from './dispatch';
 
 export async function handleWebCommand(host: SlashCommandHost): Promise<void> {
+  if (isSea() && getNativeWebAssetsDir() === null) {
+    host.showError('Web UI assets are not bundled in slim-kimi.');
+    return;
+  }
   const session = host.session;
   if (session === undefined) {
     host.showError(NO_ACTIVE_SESSION_MESSAGE);
@@ -36,6 +42,10 @@ export async function handleWebCommand(host: SlashCommandHost): Promise<void> {
 }
 
 export async function handleRemoteControlCommand(host: SlashCommandHost): Promise<void> {
+  if (isSea() && getNativeWebAssetsDir() === null) {
+    host.showError('Remote Control requires Kimi Cloud OAuth and web UI assets, which are disabled in slim-kimi.');
+    return;
+  }
   await host.waitForSessionAssembly();
   const session = host.session;
 
