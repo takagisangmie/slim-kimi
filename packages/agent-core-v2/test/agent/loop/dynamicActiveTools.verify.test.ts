@@ -200,7 +200,7 @@ test('keeps the tool list when a user tool is registered or removed between turn
   expect(textAddedSince(second!, third!)).toContain('UserMid');
 });
 
-test('keeps the tool list when the subagent model pool changes between turns, and sends the new Agent description in a reminder', async ({
+test('keeps the tool list when the subagent model pool changes between turns, and announces the new pool without resending the Agent description', async ({
   agent,
   model,
 }) => {
@@ -232,10 +232,10 @@ test('keeps the tool list when the subagent model pool changes between turns, an
   expect(second!.view.tools).toEqual(first!.view.tools);
   expect(third!.view.tools).toEqual(first!.view.tools);
   expect(textAddedSince(first!, second!)).toContain('provider/vision');
-  expect(textAddedSince(first!, second!)).toContain(liveAgent);
+  expect(textAddedSince(first!, second!)).not.toContain(liveAgent);
 });
 
-test('keeps the Read tool description when the Read limits change between turns, and sends the new description in a reminder', async ({
+test('keeps the Read tool description when the Read limits change between turns, without a description reminder', async ({
   agent,
   model,
 }) => {
@@ -252,7 +252,7 @@ test('keeps the Read tool description when the Read limits change between turns,
   expect(liveRead).not.toBe(requestToolDescription(first!, 'Read'));
   expect(second!.view.tools).toEqual(first!.view.tools);
   expect(third!.view.tools).toEqual(first!.view.tools);
-  expect(textAddedSince(first!, second!)).toContain(liveRead);
+  expect(textAddedSince(first!, second!)).not.toContain(liveRead);
 });
 
 test('keeps the tool list when a tool is disabled and enabled again in the configuration', async ({
@@ -294,8 +294,9 @@ test('keeps the prefix when a model catalog refresh changes the thinking support
   await runTurn(agent, 'third');
 
   const [first, second, third] = model.requests('main');
-  expect(maxOutputTokens(first!)).toBeGreaterThan(64_000);
-  expect(maxOutputTokens(third!)).toBeLessThan(64_000);
+  // The slim output budget survives a smaller catalog window. The prefix stays frozen too.
+  expect(maxOutputTokens(first!)).toBe(131_072);
+  expect(maxOutputTokens(third!)).toBe(maxOutputTokens(first!));
   expect(second!.view.tools).toEqual(first!.view.tools);
   expect(third!.view.tools).toEqual(first!.view.tools);
 });

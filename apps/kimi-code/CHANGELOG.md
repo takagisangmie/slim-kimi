@@ -1,5 +1,26 @@
 # @moonshot-ai/kimi-code
 
+## 2.10.2-slim.1
+
+Synced the CLI, agent runtime, SDK and model fixes listed below from [upstream 2.10.2](https://github.com/MoonshotAI/kimi-code/compare/a0315bcad0ffa29985da02296cf2f2f53a1a45b4...817e5b32b960ccadee1bf0bbd5aea499bd9f4fed).
+
+- Kimi requests keep their output budget. Plain OpenAI requests retain their provider-specific window rules. The slim defaults remain 500,000 context tokens and 131,072 output tokens.
+- Print mode waits for readiness before first submission. Description-only tool updates leave the prompt prefix alone.
+- The bundled KAP server accepts up to 8 MiB for prompt, steer and skill activation requests. Oversized bodies return code `41307` with `details.limit_bytes` ([#6699](https://github.com/MoonshotAI/kimi-code/pull/6699)).
+- Direct API access, disabled telemetry, restricted-PATH PortableGit discovery, permission controls and home-based storage are retained.
+
+## 2.10.2
+
+### Patch Changes
+
+- [#6716](https://github.com/MoonshotAI/kimi-code/pull/6716) [`189b313`](https://github.com/MoonshotAI/kimi-code/commit/189b31389f061d0d3dc3f277abec47117f526411) Thanks [@sailist](https://github.com/sailist)! - Fix Anthropic tool-use turns sending redacted thinking back to the API as a regular thinking block.
+
+- [#6697](https://github.com/MoonshotAI/kimi-code/pull/6697) [`70f7d1a`](https://github.com/MoonshotAI/kimi-code/commit/70f7d1a9ae0c83b2eb538b88c39ec7363c1e8931) Thanks [@sailist](https://github.com/sailist)! - Fix the first message in a new conversation briefly flickering back to the creating screen when MCP servers are slow to start.
+
+- [#6713](https://github.com/MoonshotAI/kimi-code/pull/6713) [`12381f0`](https://github.com/MoonshotAI/kimi-code/commit/12381f0cac98cd005520b390abd4153c9ddf76a2) Thanks [@sailist](https://github.com/sailist)! - Stop sending tool update reminders when a tool changes only its description.
+
+- [#6707](https://github.com/MoonshotAI/kimi-code/pull/6707) [`4470efa`](https://github.com/MoonshotAI/kimi-code/commit/4470efa34c77ec150fcfd1d834684cbe443bd0a6) Thanks [@sailist](https://github.com/sailist)! - Fix sessions getting stuck retrying empty or thinking-only responses near the model context limit instead of compacting the conversation and continuing.
+
 ## 2.10.1
 
 ### Patch Changes

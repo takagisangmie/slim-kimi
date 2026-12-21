@@ -1769,6 +1769,38 @@
         ],
         "type": "object"
       },
+      "ErrorRequestBodyTooLarge": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "enum": [
+              41307
+            ],
+            "type": "number"
+          },
+          "data": {
+            "enum": [
+              null
+            ],
+            "nullable": true,
+            "type": "string"
+          },
+          "details": {},
+          "msg": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "msg",
+          "data",
+          "request_id"
+        ],
+        "type": "object"
+      },
       "ErrorSessionBusy": {
         "additionalProperties": false,
         "properties": {
@@ -12166,70 +12198,60 @@
                       "type": "number"
                     },
                     "data": {
-                      "anyOf": [
-                        {
-                          "additionalProperties": false,
-                          "properties": {
-                            "error_message": {
-                              "type": "string"
-                            },
-                            "expires_at": {},
-                            "expires_in": {
-                              "exclusiveMinimum": true,
-                              "maximum": 9007199254740991,
-                              "type": "integer"
-                            },
-                            "flow_id": {
-                              "minLength": 1,
-                              "type": "string"
-                            },
-                            "interval": {
-                              "exclusiveMinimum": true,
-                              "maximum": 9007199254740991,
-                              "type": "integer"
-                            },
-                            "provider": {
-                              "minLength": 1,
-                              "type": "string"
-                            },
-                            "resolved_at": {},
-                            "status": {
-                              "$ref": "#/components/schemas/GetOauthLoginResponseStatus"
-                            },
-                            "user_code": {
-                              "minLength": 1,
-                              "type": "string"
-                            },
-                            "verification_uri": {
-                              "format": "uri",
-                              "type": "string"
-                            },
-                            "verification_uri_complete": {
-                              "format": "uri",
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "flow_id",
-                            "provider",
-                            "status",
-                            "verification_uri",
-                            "verification_uri_complete",
-                            "user_code",
-                            "expires_in",
-                            "expires_at",
-                            "interval"
-                          ],
-                          "type": "object"
+                      "additionalProperties": false,
+                      "nullable": true,
+                      "properties": {
+                        "error_message": {
+                          "type": "string"
                         },
-                        {
-                          "enum": [
-                            null
-                          ],
-                          "nullable": true,
+                        "expires_at": {},
+                        "expires_in": {
+                          "exclusiveMinimum": true,
+                          "maximum": 9007199254740991,
+                          "type": "integer"
+                        },
+                        "flow_id": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "interval": {
+                          "exclusiveMinimum": true,
+                          "maximum": 9007199254740991,
+                          "type": "integer"
+                        },
+                        "provider": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "resolved_at": {},
+                        "status": {
+                          "$ref": "#/components/schemas/GetOauthLoginResponseStatus"
+                        },
+                        "user_code": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "verification_uri": {
+                          "format": "uri",
+                          "type": "string"
+                        },
+                        "verification_uri_complete": {
+                          "format": "uri",
                           "type": "string"
                         }
-                      ]
+                      },
+                      "required": [
+                        "flow_id",
+                        "provider",
+                        "status",
+                        "verification_uri",
+                        "verification_uri_complete",
+                        "user_code",
+                        "expires_in",
+                        "expires_at",
+                        "interval"
+                      ],
+                      "type": "object"
                     },
                     "details": {},
                     "msg": {
@@ -18944,6 +18966,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/ErrorWorktreeStateInvalid"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorRequestBodyTooLarge"
                     }
                   ]
                 }
@@ -19190,6 +19215,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/ErrorWorktreeStateInvalid"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorRequestBodyTooLarge"
                     }
                   ]
                 }
@@ -19806,6 +19834,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/ErrorWorktreeStateInvalid"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorRequestBodyTooLarge"
                     }
                   ]
                 }
@@ -19888,6 +19919,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/ErrorSessionStale"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorRequestBodyTooLarge"
                     }
                   ]
                 }

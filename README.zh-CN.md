@@ -1,10 +1,16 @@
 # slim-kimi
 
-[English](README.md) · 2.10.1-slim.4 · MIT
+[English](README.md) · 2.10.2-slim.1 · MIT
 
 基于 Moonshot AI MIT 开源 `kimi-code` TypeScript Monorepo（`apps/kimi-code`、`@moonshot-ai/agent-core-v2`、`@moonshot-ai/core`、`@moonshot-ai/acp-server` 等核心工作区包）裁剪并打包为 Node.js 24 Single Executable Application (SEA) 的独立命令行编程助手。
 
 零遥测（`@moonshot-ai/kimi-telemetry` 已空实现化，无 OTLP / Sentry / 数据分析上报）、使用直连 API Key 或自定义端点时无厂商 OAuth 登录墙、无自动更新检查、无商业化拒答模板；保留工作区路径限制、敏感信息脱敏、权限模式（`allow`/`ask`/`deny`）、CRLF/BOM 保留及进程树清理等工程安全机制。
+
+## 2.10.2-slim.1 更新
+
+发送首条提示前会等待 Agent 和 MCP 启动就绪。Anthropic 工具调用后会原样保留 `redacted_thinking` 块。若回复因长度限制截断、没有可用正文或工具调用，且服务端用量显示距离上下文上限不足 1000 个令牌，Agent 会压缩上下文并继续。Kimi 协议会保留请求指定的输出预算。仅修改工具描述时，不再插入更新提醒。
+
+上游修复链接和 KAP 请求体限制调整见[更新日志](apps/kimi-code/CHANGELOG.md)。
 
 ## 快速开始
 
@@ -47,7 +53,7 @@ slim-kimi acp
 - `-c, --continue` / `-S, --session [id]`：恢复上次或指定会话。
 - `--plan` / `--agent` / `--agent-file` / `--add-dir` / `--skills-dir`：计划模式、自定义 Agent、附加工作区目录与显式技能目录。
 - `export` / `fork` / `provider` / `session` / `acp` / `doctor` / `migrate` / `import-sessions`：会话导出/分叉/列表、Provider 注册表与目录管理、stdio ACP 服务、配置诊断与迁移子命令。
-- `-V, --version`：输出 `slim-kimi 2.10.1-slim.4`。
+- `-V, --version`：输出 `slim-kimi 2.10.2-slim.1`。
 
 ## Agent 工具、多 Agent 协作与扩展能力
 

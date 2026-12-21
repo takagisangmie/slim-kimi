@@ -470,6 +470,8 @@ describe('KimiHarness workspace skills', () => {
 });
 
 async function writeSkill(workDir: string, name: string, lines: readonly string[]): Promise<void> {
+  // A repository-local TMP must not turn the enclosing checkout into this project's skill root.
+  await mkdir(join(workDir, '.git'), { recursive: true });
   const dir = join(workDir, '.kimi-code', 'skills', name);
   await mkdir(dir, { recursive: true });
   await writeFile(join(dir, 'SKILL.md'), lines.join('\n'));

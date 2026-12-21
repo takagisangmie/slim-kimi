@@ -593,6 +593,7 @@ async function runNativeTurn(
     writer.finish();
   };
   try {
+    await loop.ready();
     const { id } = loop.submit({
       role: 'user',
       content: [{ type: 'text', text: prompt }],

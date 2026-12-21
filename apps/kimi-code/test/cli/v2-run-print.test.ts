@@ -60,8 +60,6 @@ import {
   type WorkspaceTrustMcpServerInfo,
 } from '@moonshot-ai/kimi-code-sdk';
 
-import { CLI_SHUTDOWN_TIMEOUT_MS, CLI_USER_AGENT_PRODUCT } from '#/constant/app';
-
 import { runV2Print } from '../../src/cli/v2/run-v2-print';
 import { resetKimiRegionCache } from '../../src/utils/region';
 import { IProviderCatalogService } from '@moonshot-ai/agent-core-v2/features/providerCatalog/catalog/providerCatalogService';
@@ -228,6 +226,7 @@ function makeFakeHarness(toolUpdates = false) {
     [
       IAgentLoopService,
       {
+        ready: vi.fn(async () => {}),
         setModel: vi.fn(async () => ({ model: 'k2' })),
         getModel: () => 'k2',
         rawHistory: () => [],
@@ -473,13 +472,34 @@ describe('runV2Print', () => {
       content: [{ type: 'text', text: 'say hello' }],
       attributes: { origin: { kind: 'user' } },
     });
-    expect(stderr.write).toHaveBeenNthCalledWith(1, 'kimi version 1.2.3-test\n');
+    expect(stderr.write).toHaveBeenNthCalledWith(1, 'slim-kimi version 1.2.3-test\n');
     expect(stderr.text()).toContain('Warning: deprecated setting\n');
     expect(stderr.text()).toContain('Error: config could not be read\n');
     expect(stderr.text().match(/working/g)).toHaveLength(1);
     expect(stderr.text()).toContain('chunk\n');
     expect(stdout.text()).toContain('hello world');
     expect(app.dispose).toHaveBeenCalled();
+  });
+
+  it('waits for MCP startup before submitting the first print prompt', async () => {
+    const { app, agentServices } = makeFakeHarness(true);
+    mocks.bootstrap.mockReturnValue({ app });
+    mocks.ensureMainAgent.mockResolvedValue({ agentId: 'main', generation: 1 });
+    const loop = agentServices.get(IAgentLoopService) as {
+      ready: ReturnType<typeof vi.fn>;
+      submit: ReturnType<typeof vi.fn>;
+    };
+    const startup = Promise.withResolvers<void>();
+    loop.ready.mockReturnValue(startup.promise);
+    const running = runV2Print(opts() as never, '1.2.3-test', { stdout: writer(), stderr: writer() });
+    try {
+      await vi.waitFor(() => expect(loop.ready).toHaveBeenCalled());
+      expect(loop.submit).not.toHaveBeenCalled();
+    } finally {
+      startup.resolve();
+      await running;
+    }
+    expect(loop.submit).toHaveBeenCalledOnce();
   });
 
   it('keeps local print usable when remote provider registration fails', async () => {
@@ -1149,7 +1169,7 @@ describe('runV2Print', () => {
     expect(app.dispose).toHaveBeenCalled();
   });
 
-  it('initializes the v1 telemetry pipeline alongside the cloud appender', async () => {
+  it('never installs a cloud appender or telemetry pipeline in a default slim session', async () => {
     const stdout = writer();
     const stderr = writer();
     const { app, appServices } = makeFakeHarness();
@@ -1162,33 +1182,16 @@ describe('runV2Print', () => {
     const telemetry = appServices.get(ITelemetryService) as {
       addAppender: ReturnType<typeof vi.fn>;
     };
-    expect(telemetry.addAppender).toHaveBeenCalledTimes(1);
-    expect(mocks.initializeTelemetry).toHaveBeenCalledTimes(1);
-    expect(mocks.initializeTelemetry).toHaveBeenCalledWith({
-      homeDir: resolveKimiHome(),
-      deviceId: 'device-1',
-      appName: CLI_USER_AGENT_PRODUCT,
-      version: '1.2.3-test',
-      uiMode: 'print',
-      model: 'k2',
-      region: 'mainland-cn',
-      regionSource: 'env',
-      resolveRegion: expect.any(Function),
-      endpoint: expect.any(Function),
-      getAccessToken: expect.any(Function),
-      getIdentity: expect.any(Function),
-      onUnexpectedError: expect.any(Function),
-    });
-    expect(mocks.setTelemetryContext).toHaveBeenCalledWith({ sessionId: 'ses_v2' });
-    expect(mocks.setTelemetryModel).toHaveBeenCalledWith('k2');
-    expect(mocks.setCrashPhase).toHaveBeenCalledWith('runtime');
-    expect(mocks.setCrashPhase).toHaveBeenCalledWith('shutdown');
-    expect(mocks.shutdownTelemetry).toHaveBeenCalledWith({
-      timeoutMs: CLI_SHUTDOWN_TIMEOUT_MS,
-    });
+    expect(telemetry.addAppender).not.toHaveBeenCalled();
+    expect(mocks.initializeTelemetry).not.toHaveBeenCalled();
+    expect(mocks.setTelemetryContext).not.toHaveBeenCalled();
+    expect(mocks.setTelemetryModel).not.toHaveBeenCalled();
+    expect(mocks.setCrashPhase).not.toHaveBeenCalled();
+    expect(mocks.shutdownTelemetry).not.toHaveBeenCalled();
+    expect(stdout.text()).toContain('hello world');
   });
 
-  it('reconciles the v1 sink model with the resumed session model', async () => {
+  it('checks the resumed model locally without configuring a telemetry sink', async () => {
     const stdout = writer();
     const stderr = writer();
     const { app, appServices, agentServices } = makeFakeHarness();
@@ -1203,17 +1206,10 @@ describe('runV2Print', () => {
 
     await runV2Print(opts({ session: 'ses_1' }) as never, '1.2.3-test', { stdout, stderr });
 
-    expect(mocks.initializeTelemetry).toHaveBeenCalledTimes(1);
-    expect(mocks.initializeTelemetry).toHaveBeenCalledWith(
-      expect.objectContaining({ model: 'k2' }),
-    );
-    expect(mocks.setTelemetryModel).toHaveBeenCalledWith('resumed-model');
+    expect(mocks.initializeTelemetry).not.toHaveBeenCalled();
+    expect(mocks.setTelemetryModel).not.toHaveBeenCalled();
     const auth = agentServices.get(IAuthSummaryService) as { ensureReady: ReturnType<typeof vi.fn> };
     expect(auth.ensureReady).toHaveBeenCalledWith('resumed-model');
-    const initOrder = mocks.initializeTelemetry.mock.invocationCallOrder[0];
-    const reconcileOrder = mocks.setTelemetryModel.mock.invocationCallOrder[0];
-    expect(initOrder).toBeDefined();
-    expect(reconcileOrder).toBeGreaterThan(initOrder!);
   });
 
   it('flushes the wire journal before disposing the app', async () => {
