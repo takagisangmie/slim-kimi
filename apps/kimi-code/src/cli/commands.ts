@@ -78,6 +78,7 @@ export function createProgram(
         }),
     )
     .option('--base-url <url>', 'Override the provider API base URL.')
+    .option('--api-key <key>', 'Direct API key for this invocation. Prefer a provider environment variable.')
     .addOption(
       new Option(
         '--permission <mode>',
@@ -244,6 +245,7 @@ export function createProgram(
       model: raw['model'] as string | undefined,
       provider: raw['provider'] as CliProvider | undefined,
       baseUrl: raw['baseUrl'] as string | undefined,
+      ...(raw['apiKey'] === undefined ? {} : { apiKey: raw['apiKey'] as string }),
       permission: permissionValue,
       dangerouslySkipPermissions: dangerouslySkip,
       maxTokens: raw['maxTokens'] as number | undefined,

@@ -11227,7 +11227,7 @@ max_context_size = 262144
     driver.handleUserInput('hello');
 
     expect(session.prompt).not.toHaveBeenCalled();
-    expect(driver.state.transcriptContainer.render(120).join('\n')).toContain('LLM not set');
+    expect(driver.state.transcriptContainer.render(120).join('\n')).toContain('No model configured');
   });
 
   it('dispatches /init to the active session and clears busy state after completion', async () => {
@@ -12388,12 +12388,12 @@ max_context_size = 262144
     driver.handleUserInput('/btw');
     expect(session.startBtw).not.toHaveBeenCalled();
     expect(driver.state.btwPanelContainer.children).toHaveLength(0);
-    expect(stripSgr(renderTranscript(driver))).toContain('LLM not set');
+    expect(stripSgr(renderTranscript(driver))).toContain('No model configured');
 
     driver.handleUserInput('/btw What are you doing now?');
 
     expect(session.startBtw).not.toHaveBeenCalled();
-    expect(stripSgr(renderTranscript(driver))).toContain('LLM not set');
+    expect(stripSgr(renderTranscript(driver))).toContain('No model configured');
   });
 
   it('blocks prompts, inline skills, and plugin commands when the session model is not configured', async () => {
@@ -12833,7 +12833,7 @@ max_context_size = 262144
     driver.handleUserInput('/init');
 
     expect(session.init).not.toHaveBeenCalled();
-    expect(driver.state.transcriptContainer.render(120).join('\n')).toContain('LLM not set');
+    expect(driver.state.transcriptContainer.render(120).join('\n')).toContain('No model configured');
   });
 
   it('shows the login prompt for auth.login_required session errors', async () => {

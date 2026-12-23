@@ -73,6 +73,8 @@ export async function handleMainCommand(
   }
 
   applyCliEnvOverrides(validated.options);
+  // Keep CLI secrets out of the UI startup state and session options.
+  delete validated.options.apiKey;
 
   if (validated.uiMode === 'print') {
     await runPrompt(validated.options, version);

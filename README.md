@@ -1,10 +1,14 @@
 # slim-kimi
 
-[简体中文](README.zh-CN.md) · 2.10.2-slim.1 · MIT
+[简体中文](README.zh-CN.md) · 2.10.2-slim.2 · MIT
 
 A trimmed, standalone terminal coding agent compiled directly from Moonshot AI's MIT-licensed `kimi-code` TypeScript monorepo (`apps/kimi-code`, `@moonshot-ai/agent-core-v2`, `@moonshot-ai/core`, `@moonshot-ai/acp-server`, and supporting packages) into a self-contained Node.js 24 Single Executable Application (SEA).
 
 Zero telemetry (`@moonshot-ai/kimi-telemetry` neutralized to no-ops; no OTLP/Sentry/analytics), no vendor OAuth sign-in wall when using a direct API key or custom endpoint, no automatic update checks, and no commercial content-policy refusal boilerplate. Mechanical workspace safety (workspace containment, secret redaction, permission modes, CRLF/BOM handling, and process-tree cleanup) is preserved.
+
+## Changes in 2.10.2-slim.2
+
+Set `ANTHROPIC_API_KEY` and `ANTHROPIC_MODEL` or `OPENAI_API_KEY` and `OPENAI_MODEL`, then run `slim-kimi`. The interactive UI and `-p` use the same direct configuration without a login or config file. Set the matching `ANTHROPIC_BASE_URL` or `OPENAI_BASE_URL` for a custom endpoint. When both models are set, specify `--provider anthropic` or `--provider openai`. For OpenAI Responses, use `--provider responses`.
 
 ## Changes in 2.10.2-slim.1
 
@@ -34,7 +38,7 @@ slim-kimi acp
 | `responses` | OpenAI Responses (`/v1/responses`, `store=false`) | `OPENAI_API_KEY` |
 
 - Endpoints may also be set via `--base-url`, `KIMI_BASE_URL`, `OPENAI_BASE_URL`, or `ANTHROPIC_BASE_URL` (with `--base-url` / `KIMI_BASE_URL` taking precedence over provider-specific env vars; local/custom endpoints without OAuth work without an account login, falling back to `KIMI_API_KEY` or `'unused'` when no key is required).
-- Model selection uses `-m` / `--model` or `KIMI_MODEL` / `KIMI_MODEL_NAME`.
+- Model precedence is `-m` / `--model`, then `KIMI_MODEL_NAME`, `KIMI_MODEL`, then the selected provider’s model variable.
 - **Context & output defaults**:
   - Default context window: **`500000`** tokens (overridable via `--context-window <n>`, `KIMI_CONTEXT_WINDOW`, or config).
   - Default max output tokens: **`131072`** (128 KiB; overridable via `--max-tokens <n>`, `KIMI_MAX_TOKENS`, or config).
@@ -42,6 +46,7 @@ slim-kimi acp
 ## CLI flags
 
 - `--provider <anthropic|openai|responses>`: Select direct upstream protocol without OAuth.
+- `--api-key <key>` overrides the key for this run. Prefer environment variables to keep keys out of shell history.
 - `--base-url <url>`: Override provider base URL.
 - `-m, --model <model>`: Override model alias or deployment name.
 - `--context-window <n>`: Override context window size (default `500000`).
@@ -53,7 +58,7 @@ slim-kimi acp
 - `-c, --continue` / `-S, --session [id]`: Resume previous or specific session.
 - `--plan` / `--agent` / `--agent-file` / `--add-dir` / `--skills-dir`: Plan mode, custom agent profiles, additional workspace directories, and explicit skill directories.
 - `export` / `fork` / `provider` / `session` / `acp` / `doctor` / `migrate` / `import-sessions`: Session management, provider catalog/registry management, ACP JSON-RPC server over stdio, config validation, and migration subcommands.
-- `-V, --version`: Print `slim-kimi 2.10.2-slim.1`.
+- `-V, --version`: Print `slim-kimi 2.10.2-slim.2`.
 
 ## Agent tools, teamwork & extensibility
 

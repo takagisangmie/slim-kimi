@@ -73,6 +73,7 @@ import {
 } from '#/utils/effort-switch-config';
 import { DEFAULT_OAUTH_PROVIDER_NAME } from '#/constant/app';
 import {
+  DIRECT_MODEL_SETUP,
   MAIN_AGENT_ID,
   NO_ACTIVE_SESSION_MESSAGE,
   TUI_MODE_SWITCH_BLOCKED_NOTICE,
@@ -305,10 +306,7 @@ export async function handleSecondaryModelCommand(host: SlashCommandHost, args: 
     return;
   }
   if (Object.keys(models).length === 0) {
-    host.showNotice(
-      'No models configured',
-      'Run /login to sign in to Kimi, or /provider to add another provider from a model catalog.',
-    );
+    host.showNotice('No models configured', DIRECT_MODEL_SETUP);
     return;
   }
   if (alias.length > 0 && models[alias] === undefined) {
@@ -524,10 +522,7 @@ export async function showModelPicker(host: SlashCommandHost, selectedValue: str
   const models = pickerModelsForHost(host);
   const entries = Object.entries(models);
   if (entries.length === 0) {
-    host.showNotice(
-      'No models configured',
-      'Run /login to sign in to Kimi, or /provider to add another provider from a model catalog.',
-    );
+    host.showNotice('No models configured', DIRECT_MODEL_SETUP);
     return;
   }
   host.mountEditorReplacement(

@@ -22,17 +22,17 @@ export class WelcomeComponent implements Component {
   render(width: number): string[] {
     const safeWidth = Math.max(0, width);
     const primary = (s: string): string => chalk.hex(currentTheme.palette.primary)(s);
-    const isLoggedOut = !this.state.model;
+    const needsModel = !this.state.model;
     const activeModel = this.state.availableModels[this.state.model];
     const effectiveActiveModel = activeModel === undefined ? undefined : effectiveModelAlias(activeModel);
 
     if (safeWidth < 24) {
       const title = chalk.bold.hex(currentTheme.palette.primary)('Welcome to Kimi Code!');
-      const prompt = isLoggedOut
-        ? chalk.hex(currentTheme.palette.warning)('Run /login or /provider to get started.')
+      const prompt = needsModel
+        ? chalk.hex(currentTheme.palette.warning)('See /model for setup.')
         : chalk.hex(currentTheme.palette.textDim)('Send /help for help information.');
-      const model = isLoggedOut
-        ? chalk.hex(currentTheme.palette.warning)('not set, run /login or /provider')
+      const model = needsModel
+        ? chalk.hex(currentTheme.palette.warning)('not configured. Use /model for setup.')
         : (effectiveActiveModel?.displayName ?? effectiveActiveModel?.model ?? this.state.model);
       return ['', title, prompt, `Model: ${model}`].map((line) =>
         truncateToWidth(line, safeWidth, '…'),
@@ -55,7 +55,7 @@ export class WelcomeComponent implements Component {
     const dim = chalk.hex(currentTheme.palette.textDim);
     const labelStyle = chalk.bold.hex(currentTheme.palette.textDim);
     const rightRow1 = truncateToWidth(
-      dim(isLoggedOut ? 'Run /login or /provider to get started.' : 'Send /help for help information.'),
+      dim(needsModel ? 'Set ANTHROPIC_API_KEY + ANTHROPIC_MODEL or OPENAI_API_KEY + OPENAI_MODEL.' : 'Send /help for help information.'),
       textWidth,
       '…',
     );
@@ -68,8 +68,8 @@ export class WelcomeComponent implements Component {
       renderedHeaderLines = renderDanceWelcomeHeader(logo, textWidth, rightRow1);
     }
 
-    const modelValue = isLoggedOut
-      ? chalk.hex(currentTheme.palette.warning)('not set, run /login or /provider')
+    const modelValue = needsModel
+      ? chalk.hex(currentTheme.palette.warning)('not configured. Use /model for setup.')
       : (effectiveActiveModel?.displayName ?? effectiveActiveModel?.model ?? this.state.model);
 
     const worktree = sessionWorktree(this.state);

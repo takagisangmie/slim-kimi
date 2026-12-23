@@ -38,6 +38,7 @@ export interface CLIOptions {
   model: string | undefined;
   provider?: CliProvider;
   baseUrl?: string;
+  apiKey?: string;
   permission?: CliPermission;
   dangerouslySkipPermissions?: boolean;
   maxTokens?: number;
@@ -105,6 +106,9 @@ export function validateOptions(
   }
   if (opts.baseUrl !== undefined && opts.baseUrl.trim().length === 0) {
     throw new OptionConflictError('Base URL cannot be empty.');
+  }
+  if (opts.apiKey !== undefined && !opts.apiKey.trim()) {
+    throw new OptionConflictError('API key cannot be empty.');
   }
   if (opts.permission !== undefined && !(PERMISSIONS as readonly string[]).includes(opts.permission)) {
     throw new OptionConflictError(

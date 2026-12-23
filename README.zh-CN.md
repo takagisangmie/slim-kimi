@@ -1,10 +1,14 @@
 # slim-kimi
 
-[English](README.md) · 2.10.2-slim.1 · MIT
+[English](README.md) · 2.10.2-slim.2 · MIT
 
 基于 Moonshot AI MIT 开源 `kimi-code` TypeScript Monorepo（`apps/kimi-code`、`@moonshot-ai/agent-core-v2`、`@moonshot-ai/core`、`@moonshot-ai/acp-server` 等核心工作区包）裁剪并打包为 Node.js 24 Single Executable Application (SEA) 的独立命令行编程助手。
 
 零遥测（`@moonshot-ai/kimi-telemetry` 已空实现化，无 OTLP / Sentry / 数据分析上报）、使用直连 API Key 或自定义端点时无厂商 OAuth 登录墙、无自动更新检查、无商业化拒答模板；保留工作区路径限制、敏感信息脱敏、权限模式（`allow`/`ask`/`deny`）、CRLF/BOM 保留及进程树清理等工程安全机制。
+
+## 2.10.2-slim.2 更新
+
+设置 `ANTHROPIC_API_KEY` 和 `ANTHROPIC_MODEL`，或 `OPENAI_API_KEY` 和 `OPENAI_MODEL`，再运行 `slim-kimi`。交互界面与 `-p` 共用直连配置，无需登录或创建配置文件。自定义端点可设置对应的 `ANTHROPIC_BASE_URL` 或 `OPENAI_BASE_URL`。若同时设置了两种模型，请用 `--provider anthropic` 或 `--provider openai` 指定服务商。使用 OpenAI Responses 时请指定 `--provider responses`。
 
 ## 2.10.2-slim.1 更新
 
@@ -34,7 +38,7 @@ slim-kimi acp
 | `responses` | OpenAI Responses（`/v1/responses`，`store=false`） | `OPENAI_API_KEY` |
 
 - 可通过 `--base-url`、`KIMI_BASE_URL`、`OPENAI_BASE_URL`、`ANTHROPIC_BASE_URL` 指定端点（`--base-url` / `KIMI_BASE_URL` 优先于各服务商环境变量；使用自定义/本地端点且无 OAuth 时可免登录运行，无密钥环境变量时兼容 `KIMI_API_KEY` 或回退为 `'unused'`）。
-- 模型通过 `-m` / `--model` 或 `KIMI_MODEL` / `KIMI_MODEL_NAME` 指定。
+- 模型选择优先级从高到低依次为 `-m` / `--model`、`KIMI_MODEL_NAME`、`KIMI_MODEL`、所选服务商的模型环境变量。
 - **默认上下文与输出预算**：
   - 默认上下文窗口：**`500000`**（500K，可通过 `--context-window <n>`、`KIMI_CONTEXT_WINDOW` 或配置文件覆盖）。
   - 默认最大输出 token：**`131072`**（128 KiB，可通过 `--max-tokens <n>`、`KIMI_MAX_TOKENS` 或配置文件覆盖）。
@@ -42,6 +46,7 @@ slim-kimi acp
 ## 命令行参数
 
 - `--provider <anthropic|openai|responses>`：选择直连协议，无需 OAuth。
+- `--api-key <key>` 可覆盖本次运行的密钥。建议用环境变量，以免密钥留在命令历史里。
 - `--base-url <url>`：覆盖模型服务端点地址。
 - `-m, --model <model>`：指定模型别名或实际模型名。
 - `--context-window <n>`：设置上下文窗口大小（默认 `500000`）。
@@ -53,7 +58,7 @@ slim-kimi acp
 - `-c, --continue` / `-S, --session [id]`：恢复上次或指定会话。
 - `--plan` / `--agent` / `--agent-file` / `--add-dir` / `--skills-dir`：计划模式、自定义 Agent、附加工作区目录与显式技能目录。
 - `export` / `fork` / `provider` / `session` / `acp` / `doctor` / `migrate` / `import-sessions`：会话导出/分叉/列表、Provider 注册表与目录管理、stdio ACP 服务、配置诊断与迁移子命令。
-- `-V, --version`：输出 `slim-kimi 2.10.2-slim.1`。
+- `-V, --version`：输出 `slim-kimi 2.10.2-slim.2`。
 
 ## Agent 工具、多 Agent 协作与扩展能力
 

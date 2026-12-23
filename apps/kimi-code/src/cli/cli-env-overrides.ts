@@ -16,7 +16,7 @@ export function applyCliEnvOverrides(
   opts: Partial<
     Pick<
       CLIOptions,
-      'provider' | 'baseUrl' | 'model' | 'maxTokens' | 'contextWindow' | 'permission' | 'dangerouslySkipPermissions'
+      'provider' | 'baseUrl' | 'apiKey' | 'model' | 'maxTokens' | 'contextWindow' | 'permission' | 'dangerouslySkipPermissions'
     >
   >,
   env: Record<string, string | undefined> = process.env,
@@ -36,25 +36,46 @@ export function applyCliEnvOverrides(
   if (opts.maxTokens !== undefined) {
     env['KIMI_MAX_TOKENS'] = String(opts.maxTokens);
   }
-  const provider = normalizeCliProvider(opts.provider);
+  // Both the shell and print client construct their config service after this
+  // step. Let the catalog own key/URL resolution and the transient model alias.
+  const read = (key: string): string | undefined => env[key]?.trim() || undefined;
+  const explicitProvider = opts.provider ?? read('KIMI_PROVIDER') ?? read('KIMI_MODEL_PROVIDER_TYPE');
+  const model = opts.model ?? read('KIMI_MODEL_NAME') ?? read('KIMI_MODEL');
+  const provider = normalizeCliProvider(explicitProvider) ??
+    (explicitProvider === undefined ? inferDirectProvider(read, model) : undefined);
   if (provider !== undefined) {
     env['KIMI_PROVIDER'] = provider;
     env['KIMI_MODEL_PROVIDER_TYPE'] = provider;
+    const providerModel = read(provider === 'anthropic' ? 'ANTHROPIC_MODEL' : 'OPENAI_MODEL');
+    const selected = model ?? providerModel;
+    if (selected !== undefined) env['KIMI_MODEL_NAME'] = selected;
+  } else if (opts.model !== undefined && (explicitProvider || opts.baseUrl || read('KIMI_BASE_URL') || read('KIMI_MODEL_BASE_URL'))) {
+    env['KIMI_MODEL_NAME'] = opts.model;
   }
+  if (opts.apiKey !== undefined) env['KIMI_MODEL_API_KEY'] = opts.apiKey.trim();
   if (opts.baseUrl !== undefined) {
     env['KIMI_BASE_URL'] = opts.baseUrl;
     env['KIMI_MODEL_BASE_URL'] = opts.baseUrl;
   }
-  if (
-    opts.model !== undefined &&
-    (provider !== undefined ||
-      opts.baseUrl !== undefined ||
-      env['KIMI_PROVIDER'] !== undefined ||
-      env['KIMI_BASE_URL'] !== undefined ||
-      env['KIMI_MODEL_BASE_URL'] !== undefined)
-  ) {
-    env['KIMI_MODEL_NAME'] = opts.model;
-  }
+}
+
+// A stray key for a second service must not redirect a fully specified model.
+// If both services specify models, require the caller to select a provider.
+function inferDirectProvider(
+  read: (key: string) => string | undefined,
+  model: string | undefined,
+): 'anthropic' | 'openai' | undefined {
+  const anthropic = read('ANTHROPIC_MODEL');
+  const openai = read('OPENAI_MODEL');
+  if (anthropic && openai) return undefined;
+  if (anthropic) return 'anthropic';
+  if (openai) return 'openai';
+  if (model === undefined) return undefined;
+  const hasAnthropic = read('ANTHROPIC_API_KEY') || read('ANTHROPIC_BASE_URL');
+  const hasOpenAI = read('OPENAI_API_KEY') || read('OPENAI_BASE_URL');
+  if (hasAnthropic && !hasOpenAI) return 'anthropic';
+  if (hasOpenAI && !hasAnthropic) return 'openai';
+  return undefined;
 }
 
 export function resolveCliModelAlias(

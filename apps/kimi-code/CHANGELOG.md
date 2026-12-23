@@ -1,5 +1,10 @@
 # @moonshot-ai/kimi-code
 
+## 2.10.2-slim.2
+
+- Both interactive and print startup select a direct model from `ANTHROPIC_MODEL` or `OPENAI_MODEL` and the matching API key and URL. Explicit provider, model, key and budget flags override environment defaults.
+- A missing model now shows local setup instructions. The exit hint uses `slim-kimi -r`.
+
 ## 2.10.2-slim.1
 
 Synced the CLI, agent runtime, SDK and model fixes listed below from [upstream 2.10.2](https://github.com/MoonshotAI/kimi-code/compare/a0315bcad0ffa29985da02296cf2f2f53a1a45b4...817e5b32b960ccadee1bf0bbd5aea499bd9f4fed).

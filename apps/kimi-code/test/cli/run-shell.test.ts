@@ -328,32 +328,9 @@ describe('runShell', () => {
       expect(execFileSync).not.toHaveBeenCalled();
     }
     expect(mocks.kimiTuiConstructor).toHaveBeenCalledTimes(1);
-    expect(mocks.createKimiDeviceId).toHaveBeenCalledWith(
-      '/tmp/kimi-code-test-home',
-      expect.any(Object),
-    );
-    expect(mocks.initializeTelemetry).toHaveBeenCalledWith({
-      homeDir: '/tmp/kimi-code-test-home',
-      deviceId: 'device-1',
-      enabled: true,
-      appName: 'kimi-code-cli',
-      version: '1.2.3-test',
-      uiMode: 'shell',
-      model: 'k2',
-      sessionId: undefined,
-      region: 'mainland-cn',
-      regionSource: 'env',
-      resolveRegion: expect.any(Function),
-      endpoint: expect.any(Function),
-      getAccessToken: expect.any(Function),
-      getIdentity: expect.any(Function),
-      onUnexpectedError: expect.any(Function),
-    });
-    const telemetryOptions = mocks.initializeTelemetry.mock.calls[0]![0] as {
-      endpoint: () => string;
-    };
-    expect(telemetryOptions.endpoint()).toBe('https://telemetry-logs.kimi.com/v1/event');
-    expect(mocks.setCrashPhase).toHaveBeenCalledWith('runtime');
+    expect(mocks.createKimiDeviceId).not.toHaveBeenCalled();
+    expect(mocks.initializeTelemetry).not.toHaveBeenCalled();
+    expect(mocks.setCrashPhase).not.toHaveBeenCalled();
 
     const [, harness, startupInput] = mocks.kimiTuiConstructor.mock.calls[0]!;
     expect(harness).toBeTypeOf('object');
@@ -368,19 +345,11 @@ describe('runShell', () => {
       version: '1.2.3-test',
       workDir: process.cwd(),
       resolvedTuiMode: 'fullscreen',
-      telemetryDisabled: false,
+      telemetryDisabled: true,
     });
     expect(mocks.tuiStart).toHaveBeenCalledOnce();
-    expect(mocks.withTelemetryContext).toHaveBeenCalledWith({ sessionId: 'ses-startup' });
-    expect(mocks.lifecycleTrack).toHaveBeenCalledWith('startup_perf', {
-      duration_ms: expect.any(Number),
-      config_ms: expect.any(Number),
-      init_ms: expect.any(Number),
-      mcp_ms: 47,
-      tui_mode: 'regular',
-      tui_mode_config: 'unset',
-      tui_mode_fallback: undefined,
-    });
+    expect(mocks.withTelemetryContext).not.toHaveBeenCalled();
+    expect(mocks.lifecycleTrack).not.toHaveBeenCalled();
   });
 
   it('passes resolved worktree location metadata to the TUI when launched inside a Kimi worktree', async () => {
@@ -514,7 +483,7 @@ describe('runShell', () => {
           ' 2 commits exist only in this worktree. To keep them on a branch:\n' +
           `   git -C ${quoteShellArg('/home/user/.kimi-code/worktrees/wd_repo_abc/fix-login')} switch -c <branch-name>\n`,
         'stdout: Bye!\n',
-        'stderr:\n To resume this session: kimi -r ses-1\n',
+        'stderr:\n To resume this session: slim-kimi -r ses-1\n',
       ]);
     } finally {
       for (const spy of spies) spy.mockRestore();
@@ -587,14 +556,14 @@ describe('runShell', () => {
     expect(startupInput).toMatchObject({ telemetryDisabled: true });
   });
 
-  it('wires flushTelemetry into the harness telemetry client', async () => {
+  it('keeps the interactive harness telemetry flush local', async () => {
     stubTuiStartup();
 
     await runShell(minimalCliOptions, '1.2.3-test');
 
     const [harnessOptions] = mocks.kimiHarnessConstructor.mock.calls[0]!;
     await harnessOptions.telemetry.flush();
-    expect(mocks.flushTelemetry).toHaveBeenCalledOnce();
+    expect(mocks.flushTelemetry).not.toHaveBeenCalled();
   });
 
   it('forwards skillsDirs from CLI options to the harness', async () => {
@@ -669,7 +638,7 @@ describe('runShell', () => {
     );
   });
 
-  it('tracks first launch when device id creation reports first launch', async () => {
+  it('does not request a tracking device ID on first launch', async () => {
     mocks.loadTuiConfig.mockResolvedValue({
       theme: 'dark',
       editorCommand: null,
@@ -700,14 +669,11 @@ describe('runShell', () => {
       '1.2.3-test',
     );
 
-    expect(mocks.createKimiDeviceId).toHaveBeenCalledWith(
-      '/tmp/kimi-code-test-home',
-      expect.objectContaining({ onFirstLaunch: expect.any(Function) }),
-    );
-    expect(mocks.harnessTrack).toHaveBeenCalledWith('first_launch');
+    expect(mocks.createKimiDeviceId).not.toHaveBeenCalled();
+    expect(mocks.harnessTrack).not.toHaveBeenCalled();
   });
 
-  it('registers first launch before harness construction can create the device id', async () => {
+  it('does not register first launch even when the harness creates its own ID', async () => {
     mocks.loadTuiConfig.mockResolvedValue({
       theme: 'dark',
       editorCommand: null,
@@ -743,21 +709,12 @@ describe('runShell', () => {
       '1.2.3-test',
     );
 
-    expect(mocks.createKimiDeviceId).toHaveBeenNthCalledWith(
-      1,
-      '/tmp/kimi-code-test-home',
-      expect.objectContaining({ onFirstLaunch: expect.any(Function) }),
-    );
-    expect(mocks.createKimiDeviceId.mock.invocationCallOrder[0]).toBeLessThan(
-      mocks.kimiHarnessConstructor.mock.invocationCallOrder[0]!,
-    );
-    expect(mocks.kimiHarnessConstructor).toHaveBeenCalledWith(
-      expect.objectContaining({ homeDir: '/tmp/kimi-code-test-home' }),
-    );
-    expect(mocks.harnessTrack).toHaveBeenCalledWith('first_launch');
+    expect(mocks.createKimiDeviceId).toHaveBeenCalledOnce();
+    expect(mocks.createKimiDeviceId).toHaveBeenCalledWith(expect.any(String));
+    expect(mocks.harnessTrack).not.toHaveBeenCalled();
   });
 
-  it('binds startup_perf to the session captured before MCP metrics resolve', async () => {
+  it('keeps startup metrics local if the session changes before MCP is ready', async () => {
     mocks.loadTuiConfig.mockResolvedValue({
       theme: 'dark',
       editorCommand: null,
@@ -789,20 +746,11 @@ describe('runShell', () => {
       '1.2.3-test',
     );
 
-    expect(mocks.withTelemetryContext).toHaveBeenCalledWith({ sessionId: 'ses-startup' });
-    expect(mocks.withTelemetryContext).not.toHaveBeenCalledWith({ sessionId: 'ses-later' });
-    expect(mocks.lifecycleTrack).toHaveBeenCalledWith('startup_perf', {
-      duration_ms: expect.any(Number),
-      config_ms: expect.any(Number),
-      init_ms: expect.any(Number),
-      mcp_ms: 47,
-      tui_mode: 'regular',
-      tui_mode_config: 'unset',
-      tui_mode_fallback: undefined,
-    });
+    expect(mocks.withTelemetryContext).not.toHaveBeenCalled();
+    expect(mocks.lifecycleTrack).not.toHaveBeenCalled();
   });
 
-  it('bridges OAuth refresh outcomes to telemetry', async () => {
+  it('does not attach an OAuth telemetry callback', async () => {
     mocks.loadTuiConfig.mockResolvedValue({
       theme: 'dark',
       editorCommand: null,
@@ -828,29 +776,8 @@ describe('runShell', () => {
       '1.2.3-test',
     );
 
-    const [harnessOptions] = mocks.kimiHarnessConstructor.mock.calls[0] as [
-      {
-        readonly onOAuthRefresh: (
-          outcome:
-            | { readonly success: true }
-            | { readonly success: false; readonly reason: 'unauthorized' | 'network_or_other' },
-        ) => void;
-      },
-    ];
-
-    harnessOptions.onOAuthRefresh({ success: true });
-    harnessOptions.onOAuthRefresh({ success: false, reason: 'unauthorized' });
-    harnessOptions.onOAuthRefresh({ success: false, reason: 'network_or_other' });
-
-    expect(mocks.telemetryTrack).toHaveBeenCalledWith('oauth_refresh', { outcome: 'success' });
-    expect(mocks.telemetryTrack).toHaveBeenCalledWith('oauth_refresh', {
-      outcome: 'error',
-      reason: 'unauthorized',
-    });
-    expect(mocks.telemetryTrack).toHaveBeenCalledWith('oauth_refresh', {
-      outcome: 'error',
-      reason: 'network_or_other',
-    });
+    expect(mocks.kimiHarnessConstructor.mock.calls[0]![0]).not.toHaveProperty('onOAuthRefresh');
+    expect(mocks.telemetryTrack).not.toHaveBeenCalled();
   });
 
   it('detects auto theme and forwards config parse warnings as startup notice', async () => {
@@ -1147,18 +1074,13 @@ describe('runShell', () => {
       ),
     ).rejects.toThrow('boom');
 
-    expect(mocks.setCrashPhase).toHaveBeenCalledWith('shutdown');
-    expect(mocks.harnessTrack).toHaveBeenCalledWith('exit', {
-      duration_ms: expect.any(Number),
-      tui_mode: 'regular',
-      tui_mode_config: 'unset',
-      tui_mode_fallback: undefined,
-    });
-    expect(mocks.shutdownTelemetry).toHaveBeenCalledOnce();
+    expect(mocks.setCrashPhase).not.toHaveBeenCalled();
+    expect(mocks.harnessTrack).not.toHaveBeenCalled();
+    expect(mocks.shutdownTelemetry).not.toHaveBeenCalled();
     expect(mocks.harnessClose).toHaveBeenCalledOnce();
   });
 
-  it('tracks exit and prints resume instructions from the TUI exit handler', async () => {
+  it('prints resume instructions without tracking exit from the TUI exit handler', async () => {
     mocks.loadTuiConfig.mockResolvedValue({
       theme: 'dark',
       editorCommand: null,
@@ -1199,18 +1121,13 @@ describe('runShell', () => {
         ExitCalled,
       );
 
-      expect(mocks.setCrashPhase).toHaveBeenCalledWith('shutdown');
-      expect(mocks.withTelemetryContext).toHaveBeenCalledWith({ sessionId: 'ses-1' });
-      expect(mocks.lifecycleTrack).toHaveBeenCalledWith('exit', {
-        duration_ms: expect.any(Number),
-        tui_mode: 'regular',
-        tui_mode_config: 'unset',
-        tui_mode_fallback: undefined,
-      });
+      expect(mocks.setCrashPhase).not.toHaveBeenCalled();
+      expect(mocks.withTelemetryContext).not.toHaveBeenCalled();
+      expect(mocks.lifecycleTrack).not.toHaveBeenCalled();
       expect(mocks.harnessTrack).not.toHaveBeenCalledWith('exit', expect.anything());
-      expect(mocks.shutdownTelemetry).toHaveBeenCalledOnce();
+      expect(mocks.shutdownTelemetry).not.toHaveBeenCalled();
       expect(stdout.text()).toBe(' Bye!\n');
-      expect(stderr.text()).toContain(' To resume this session: kimi -r ses-1');
+      expect(stderr.text()).toContain(' To resume this session: slim-kimi -r ses-1');
     } finally {
       exitSpy.mockRestore();
       stdout.restore();
@@ -1258,7 +1175,7 @@ describe('runShell', () => {
         ExitCalled,
       );
 
-      expect(stderr.text()).toContain(' To resume this session: kimi -r ses-1');
+      expect(stderr.text()).toContain(' To resume this session: slim-kimi -r ses-1');
       expect(stderr.text()).toContain('open ');
       expect(stderr.text()).toContain(openedUrl);
     } finally {
@@ -1323,13 +1240,7 @@ describe('runShell', () => {
 
     const [, , startupInput] = mocks.kimiTuiConstructor.mock.calls[0]!;
     expect(startupInput).toMatchObject({ resolvedTuiMode: 'fullscreen' });
-    expect(mocks.harnessTrack).toHaveBeenCalledWith(
-      'startup_perf',
-      expect.objectContaining({
-        tui_mode_config: 'unset',
-        tui_mode_fallback: undefined,
-      }),
-    );
+    expect(mocks.harnessTrack).not.toHaveBeenCalled();
   });
 
   it('keeps explicit regular in tui.toml', async () => {
@@ -1345,16 +1256,10 @@ describe('runShell', () => {
 
     const [, , startupInput] = mocks.kimiTuiConstructor.mock.calls[0]!;
     expect(startupInput).toMatchObject({ resolvedTuiMode: 'regular' });
-    expect(mocks.harnessTrack).toHaveBeenCalledWith(
-      'startup_perf',
-      expect.objectContaining({
-        tui_mode_config: 'regular',
-        tui_mode_fallback: undefined,
-      }),
-    );
+    expect(mocks.harnessTrack).not.toHaveBeenCalled();
   });
 
-  it('records tui_mode_fallback when fullscreen is downgraded by tmux -CC control mode', async () => {
+  it('uses regular mode when fullscreen is downgraded by tmux -CC control mode', async () => {
     const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
     Object.defineProperty(process, 'platform', { configurable: true, value: 'linux' });
     onTestFinished(() => {
@@ -1385,14 +1290,7 @@ describe('runShell', () => {
 
     const [, , startupInput] = mocks.kimiTuiConstructor.mock.calls[0]!;
     expect(startupInput).toMatchObject({ resolvedTuiMode: 'regular' });
-    expect(mocks.harnessTrack).toHaveBeenCalledWith(
-      'startup_perf',
-      expect.objectContaining({
-        tui_mode: 'regular',
-        tui_mode_config: 'fullscreen',
-        tui_mode_fallback: 'tmux_cc',
-      }),
-    );
+    expect(mocks.harnessTrack).not.toHaveBeenCalled();
   });
 
   it('forwards programResumeToken to KimiTUI only when provided', async () => {

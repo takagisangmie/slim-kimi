@@ -30,7 +30,7 @@ describe('@moonshot-ai/kimi-telemetry (zero-telemetry build)', () => {
       deviceId: 'device-0',
       enabled: true,
       appName: 'slim-kimi',
-      version: '2.10.2-slim.1',
+      version: '2.10.2-slim.2',
       uiMode: 'cli',
       region: 'global',
       regionSource: 'default',
