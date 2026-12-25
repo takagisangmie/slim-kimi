@@ -1894,6 +1894,7 @@ export class TuiAltScreen extends AltScreenTuiBase {
 	private previousScreen: string[] = [];
 	private previousScreenWidth = 0;
 	private previousScreenHeight = 0;
+	private previousViewportTop = 0;
 	private readonly screenRows = this.createScreenRowModel(() => this.previousScreen);
 	protected override readonly textSelection = new TextSelection(this.screenRows);
 
@@ -1923,19 +1924,50 @@ export class TuiAltScreen extends AltScreenTuiBase {
 		return range && this.screenRows.onScreen(range, layout, height);
 	}
 
+	// ConPTY otherwise receives a full viewport of styled text for every notch.
+	// Compare complete terminal rows after shifting, so a stationary scrollbar,
+	// sticky indicator or other decoration is repaired in this same frame.
+	private scrollRegion(frame: ScreenFrame, screen: readonly string[], delta: number): string {
+		if (!delta || frame.contentOffset || frame.overlays.length || frame.selection) return "";
+		const view = frame.layout.primaryScrollView;
+		const clip = view && getScrollViewBox(frame.layout, view)?.clip;
+		if (!clip || Math.abs(delta) >= clip.height || clip.y < 0 || clip.y + clip.height > frame.height) return "";
+		if (screen.some(isImageLine) || this.previousScreen.some(isImageLine)) return "";
+		const top = clip.y;
+		const end = top + clip.height;
+		let saved = 0;
+		const shifted = this.previousScreen.slice();
+		for (let row = top; row < end; row++) {
+			const source = row + delta;
+			shifted[row] = source >= top && source < end ? this.previousScreen[source]! : "";
+			const cost = screen[row]!.length + 10;
+			if (screen[row] !== this.previousScreen[row]) saved += cost;
+			if (screen[row] !== shifted[row]) saved -= cost;
+		}
+		if (saved <= 48) return "";
+		this.previousScreen = shifted;
+		// DECSTBM confines SU/SD to the transcript and leaves the input dock in place.
+		return `\x1b[${top + 1};${end}r\x1b[${Math.abs(delta)}${delta > 0 ? "S" : "T"}\x1b[r`;
+	}
+
 	protected override drawFrame(frame: ScreenFrame): void {
 		const { width, height } = frame;
 		const { lines: screen, cursor } = this.finishScreen(this.composeScreen(frame, frame.content), width, height);
 		const fullRedraw =
 			this.previousScreen.length === 0 || this.previousScreenWidth !== width || this.previousScreenHeight !== height;
 		if (fullRedraw) this.fullRedrawCount += 1;
+		const top = frame.layout.primaryScrollView?.scrollTop ?? 0;
+		const scroll = !fullRedraw && process.platform === "win32"
+			? this.scrollRegion(frame, screen, top - this.previousViewportTop)
+			: "";
+		this.previousViewportTop = top;
 		const changed = screen.map((line, row) => line !== this.previousScreen[row]);
 		const images = this.prepareImageFrame(screen, this.previousScreen, fullRedraw, {
 			any: changed.includes(true),
 			has: (row) => changed[row]!,
 		});
 
-		let buffer = BEGIN_SYNCHRONIZED_OUTPUT + images.before;
+		let buffer = BEGIN_SYNCHRONIZED_OUTPUT + scroll + images.before;
 		if (images.drawImagesLast) {
 			for (let row = 0; row < height; row++) {
 				if (!images.rewriteRows && screen[row] === this.previousScreen[row]) continue;

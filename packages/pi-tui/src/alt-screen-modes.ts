@@ -14,6 +14,9 @@ const ENABLE_ALL_MOTION_MOUSE = "\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1004h\x1
 const DISABLE_MOUSE = "\x1b[?1006l\x1b[?1004l\x1b[?1003l\x1b[?1002l\x1b[?1000l";
 
 function mouseTrackingSequence(): string {
+	// Windows Terminal forwards every hover through ConPTY in mode 1003.
+	// Mode 1002 still reports motion while a button is held.
+	if (process.platform === "win32") return ENABLE_BUTTON_MOTION_MOUSE;
 	const term = process.env['TERM']?.toLowerCase() ?? "";
 	// Multiplexers can lag when every pointer movement is forwarded. Button-motion
 	// tracking preserves clicks, wheel events, selections, and scrollbar dragging.

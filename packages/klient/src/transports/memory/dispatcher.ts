@@ -523,6 +523,8 @@ export function createMemoryDispatcher(root: ScopeLike): MemoryDispatcher {
                 const requester = providerCatalog.createRequester(
                   model,
                   wireClone(params) as InitializedLlmRequestPart | undefined,
+                  undefined,
+                  scope.sessionId,
                 );
                 const resolvedInput = wireClone(input) as LlmRequestProfile &
                   LlmRequestContent &

@@ -20,8 +20,19 @@ describe("WheelScrollAccelerator", () => {
 		assert.deepStrictEqual(scroll(accelerator, [0, 10, 20, 30]), [1, 1, 1, 1]);
 	});
 
+	it("keeps a three-line Windows base for isolated and batched notches and respects overrides", () => {
+		const accelerator = new WheelScrollAccelerator("auto", true, 3);
+		assert.deepStrictEqual(scroll(accelerator, [0, 300, 301, 302, 402]), [3, 3, 3, 3, 3]);
+		assert.deepStrictEqual(scroll(accelerator, [750, 770, 780]), [3, 5, 6]);
+		assert.strictEqual(accelerator.next(-1, 782), 3);
+		accelerator.setLines(1);
+		assert.deepStrictEqual(scroll(accelerator, [800, 820, 830]), [1, 1, 1]);
+		accelerator.setLines("auto");
+		assert.strictEqual(accelerator.next(1, 850), 3);
+	});
+
 	it("scales auto mode with wheel velocity", () => {
-		const accelerator = new WheelScrollAccelerator("auto", true);
+		const accelerator = new WheelScrollAccelerator("auto", true, 1);
 		assert.deepStrictEqual(scroll(accelerator, [0, 150, 300, 450]), [1, 1, 1, 1]);
 		assert.deepStrictEqual(scroll(accelerator, [1000, 1050, 1100, 1150]), [1, 2, 2, 2]);
 		assert.deepStrictEqual(scroll(accelerator, [2000, 2020, 2040, 2060]), [1, 5, 5, 5]);
@@ -29,19 +40,19 @@ describe("WheelScrollAccelerator", () => {
 	});
 
 	it("does not accelerate bursts of events for a single notch", () => {
-		const accelerator = new WheelScrollAccelerator("auto", true);
+		const accelerator = new WheelScrollAccelerator("auto", true, 1);
 		assert.deepStrictEqual(scroll(accelerator, [0, 3, 6, 9]), [1, 1, 1, 1]);
 	});
 
 	it("resets acceleration on direction changes and pauses", () => {
-		const accelerator = new WheelScrollAccelerator("auto", true);
+		const accelerator = new WheelScrollAccelerator("auto", true, 1);
 		assert.deepStrictEqual(scroll(accelerator, [0, 20, 40]), [1, 5, 5]);
 		assert.strictEqual(accelerator.next(-1, 60), 1);
 		assert.deepStrictEqual(scroll(accelerator, [500, 520]), [1, 5]);
 	});
 
 	it("carries fractional lines between events", () => {
-		const accelerator = new WheelScrollAccelerator("auto", true);
+		const accelerator = new WheelScrollAccelerator("auto", true, 1);
 		assert.deepStrictEqual(scroll(accelerator, [0, 40, 80, 120, 160]), [1, 2, 3, 2, 3]);
 	});
 });

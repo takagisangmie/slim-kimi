@@ -6,7 +6,7 @@ import { createProgram } from '#/cli/commands';
 describe('slim-kimi CLI surface', () => {
   it('registers all required CLI options, subcommands, and version output', () => {
     const program = createProgram(
-      '2.10.2-slim.2',
+      '2.10.2-slim.4',
       () => {},
       () => {},
     );
@@ -42,6 +42,6 @@ describe('slim-kimi CLI surface', () => {
     expect(visibleCommands.has('vis')).toBe(false);
     expect(visibleCommands.has('login')).toBe(false);
     expect(visibleCommands.has('upgrade')).toBe(false);
-    expect(program.version()).toBe('slim-kimi 2.10.2-slim.2');
+    expect(program.version()).toBe('slim-kimi 2.10.2-slim.4');
   });
 });

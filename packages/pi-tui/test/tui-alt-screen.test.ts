@@ -24,6 +24,7 @@ import {
 	resetCapabilitiesCache,
 	setCapabilities,
 } from "../src/terminal-image.ts";
+import { StdinBuffer } from "../src/stdin-buffer.ts";
 import { CURSOR_MARKER, renderFakeCursor, type TuiMouseEvent } from "../src/tui.ts";
 import { TuiAltScreen } from "../src/tui-alt-screen.ts";
 import { stripTerminalSequences, visibleWidth } from "../src/utils.ts";
@@ -669,6 +670,63 @@ describe("TuiAltScreen", () => {
 		tui.stop();
 	});
 
+	it("coalesces Windows SGR bursts and scrolls only the transcript between fixed rows", async () => {
+		const original = Object.getOwnPropertyDescriptor(process, "platform")!;
+		Object.defineProperty(process, "platform", { ...original, value: "win32" });
+		const terminal = new RecordingTerminal(48, 30);
+		const tui = new TuiAltScreen(terminal, undefined, undefined, { wheelScrollLines: "auto" });
+		const buffer = new StdinBuffer();
+		const rows = Array.from({ length: 1800 }, (_, index) => "item " + index + " 你好");
+		let renders = 0;
+		const view = new ScrollView({
+			render: () => { renders++; return rows; },
+			invalidate: () => {},
+		}, { primary: true, follow: "end" });
+		tui.setLayoutRoot(new VStack([
+			new Text("header", 0, 0),
+			{ component: view, basis: 0, grow: 1 },
+			new Text("input dock", 0, 0),
+		]));
+		buffer.on("data", (sequence) => terminal.sendInput(sequence));
+		const writes = () => terminal.events.flatMap((e) => e.type === "write" ? [e.data] : []);
+		try {
+			tui.start();
+			await terminal.waitForRender();
+			const initial = writes().join("");
+			for (const mode of [1000, 1002, 1004, 1006]) assert.ok(initial.includes("\x1b[?" + mode + "h"));
+			assert.ok(!initial.includes("\x1b[?1003h"));
+			const initialRenders = renders;
+			const up = "\x1b[<64;5;6M";
+			const down = "\x1b[<65;5;6M";
+			async function check(input: string, distance: number, shift?: string): Promise<void> {
+				const top = tui.viewportTop;
+				terminal.events.length = 0;
+				buffer.process(input);
+				await terminal.waitForRender();
+				assert.strictEqual(tui.viewportTop, top + distance);
+				const frames = writes().filter((s) => s.includes("\x1b[?2026h"));
+				assert.strictEqual(frames.length, 1);
+				if (shift) {
+					assert.ok(frames[0]!.includes("\x1b[2;29r\x1b[" + shift + "\x1b[r"));
+					assert.ok(!frames[0]!.includes("input dock"));
+				}
+				assert.deepStrictEqual(terminal.getViewport().map((line) => line.trimEnd()),
+					tui.getScreenLines().map((line) => stripTerminalSequences(line).trimEnd()));
+				assert.strictEqual(renders, initialRenders);
+			}
+			await check(up, -3, "3T");
+			await check(down, 3, "3S");
+			tui.setWheelScrollLines(2);
+			await check(up.repeat(96), -192);
+			await check(down.repeat(5), 10, "10S");
+			await check(up.repeat(4) + down.repeat(2), -4, "4T");
+		} finally {
+			buffer.destroy();
+			tui.stop();
+			Object.defineProperty(process, "platform", original);
+		}
+	});
+
 	it("uses button-motion tracking inside terminal multiplexers", () => {
 		const environmentKeys = ["TMUX", "ZELLIJ", "STY", "TERM"] as const;
 		const previousEnvironment = new Map(environmentKeys.map((key) => [key, process.env[key]]));
@@ -682,7 +740,7 @@ describe("TuiAltScreen", () => {
 				.filter((event): event is { type: "write"; data: string } => event.type === "write")
 				.map((event) => event.data)
 				.join("");
-			assert.ok(directWrites.includes("\x1b[?1003h"));
+			assert.strictEqual(directWrites.includes("\x1b[?1003h"), process.platform !== "win32");
 			directTui.stop();
 
 			const multiplexers = [

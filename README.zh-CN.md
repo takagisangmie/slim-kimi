@@ -1,10 +1,18 @@
 # slim-kimi
 
-[English](README.md) · 2.10.2-slim.2 · MIT
+[English](README.md) · 2.10.2-slim.4 · MIT
 
 基于 Moonshot AI MIT 开源 `kimi-code` TypeScript Monorepo（`apps/kimi-code`、`@moonshot-ai/agent-core-v2`、`@moonshot-ai/core`、`@moonshot-ai/acp-server` 等核心工作区包）裁剪并打包为 Node.js 24 Single Executable Application (SEA) 的独立命令行编程助手。
 
 零遥测（`@moonshot-ai/kimi-telemetry` 已空实现化，无 OTLP / Sentry / 数据分析上报）、使用直连 API Key 或自定义端点时无厂商 OAuth 登录墙、无自动更新检查、无商业化拒答模板；保留工作区路径限制、敏感信息脱敏、权限模式（`allow`/`ask`/`deny`）、CRLF/BOM 保留及进程树清理等工程安全机制。
+
+## 2.10.2-slim.4 更新
+
+Windows 全屏模式仅在按住鼠标键时跟踪移动，保留点击、文本选择和滚动条拖动。默认 `wheel_scroll_lines = "auto"` 时，单次滚轮滚动三行，快速连续滚动时每次最多六行。要固定步长，可在 `~/.kimi-code/tui.toml` 设置 `wheel_scroll_lines = 1` 或其他正整数。滚动时会在能减少输出量的情况下复用已有终端行。
+
+## 2.10.2-slim.3 更新
+
+直连 Anthropic、OpenAI Chat 和 OpenAI Responses 时，请求会携带 `x-session-id`。同一会话的多轮消息、工具回传、重试和上下文压缩均向服务商发送同一个会话 ID。使用 `-S` 或 `--continue` 恢复会话时保留该 ID，使用 `/clear` 或新建会话时切换 ID。请求体中的缓存键保持原有逻辑。
 
 ## 2.10.2-slim.2 更新
 
@@ -58,7 +66,7 @@ slim-kimi acp
 - `-c, --continue` / `-S, --session [id]`：恢复上次或指定会话。
 - `--plan` / `--agent` / `--agent-file` / `--add-dir` / `--skills-dir`：计划模式、自定义 Agent、附加工作区目录与显式技能目录。
 - `export` / `fork` / `provider` / `session` / `acp` / `doctor` / `migrate` / `import-sessions`：会话导出/分叉/列表、Provider 注册表与目录管理、stdio ACP 服务、配置诊断与迁移子命令。
-- `-V, --version`：输出 `slim-kimi 2.10.2-slim.2`。
+- `-V, --version`：输出 `slim-kimi 2.10.2-slim.4`。
 
 ## Agent 工具、多 Agent 协作与扩展能力
 

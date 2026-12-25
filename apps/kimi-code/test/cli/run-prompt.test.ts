@@ -160,7 +160,7 @@ describe('prompt input resolution', () => {
   it('buffers single-json output cleanly and suppresses version/resume noise in json mode', () => {
     const stdout = writer();
     const stderr = writer();
-    writeExperimentalVersion('2.10.2-slim.2', 'json', stdout, stderr);
+    writeExperimentalVersion('2.10.2-slim.4', 'json', stdout, stderr);
     const jsonWriter = new PromptSingleJsonWriter(stdout);
     jsonWriter.setSessionId('ses_json');
     jsonWriter.writeThinkingDelta();

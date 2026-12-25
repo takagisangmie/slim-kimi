@@ -1294,6 +1294,14 @@ export abstract class TuiBase extends Container implements TUI {
 		}
 		const elapsed = performance.now() - this.lastRenderAt;
 		const delay = Math.max(0, TuiBase.MIN_RENDER_INTERVAL_MS - elapsed);
+		// requestViewRender already coalesced this input batch on nextTick. On
+		// Windows an expired timer can still cost an extra scheduler tick.
+		if (process.platform === "win32" && delay === 0 && !this.contentChanged) {
+			this.renderRequested = false;
+			this.lastRenderAt = performance.now();
+			this.doRender();
+			return;
+		}
 		this.renderTimer = setTimeout(() => {
 			this.renderTimer = undefined;
 			if (this.stopped || !this.renderRequested) {

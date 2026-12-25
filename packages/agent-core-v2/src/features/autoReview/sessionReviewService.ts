@@ -346,7 +346,7 @@ export class SessionAutoReviewService extends Service implements ISessionAutoRev
         maxOutputTokens: resolveMaxOutputTokens({ maxOutputSize: model.maxOutputSize }),
       },
     };
-    return this.providerCatalog.createRequester(model, params, this.requesterExecution).with({
+    return this.providerCatalog.createRequester(model, params, this.requesterExecution, this.session.sessionId).with({
       model: { responseFormat: RESPONSE_FORMAT },
       profile: {
         systemPrompt: withManagedInstructions(REVIEW_POLICY, this.managedPolicy?.instructions ?? ''),

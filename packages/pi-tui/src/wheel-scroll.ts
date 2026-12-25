@@ -2,7 +2,7 @@
 export type WheelScrollLines = number | "auto";
 
 // Several events closer than this belong to one physical notch (Ghostty emits them ~4 ms apart)
-// or come from a high-resolution source. They move one line each and do not accelerate.
+// or come from a high-resolution source. They move the base step each and do not accelerate.
 const BURST_GAP_MS = 5;
 // A pause longer than this ends a scroll gesture.
 const GESTURE_GAP_MS = 200;
@@ -29,20 +29,26 @@ function terminalAcceleratesWheel(): boolean {
  * Converts wheel events into line counts.
  *
  * In `"auto"` mode on terminals that do not accelerate wheel input, the count follows event
- * velocity: an isolated notch moves one line, while a fast spin moves up to six lines per event.
- * For example, notches 100 ms apart move 1 line each, 50 ms apart move 2, and 20 ms apart move 5.
+ * velocity: an isolated notch moves three lines on Windows and one elsewhere, while a fast spin moves up to six lines per event.
+ * With a one-line base, notches 100 ms apart move 1 line each, 50 ms apart move 2, and 20 ms apart move 5.
  */
 export class WheelScrollAccelerator {
 	private lines: WheelScrollLines;
 	private readonly accelerate: boolean;
+	private readonly baseLines: number;
 	private lastTime = Number.NEGATIVE_INFINITY;
 	private lastDirection = 0;
 	private averageGap: number | undefined;
 	private carry = 0;
 
-	constructor(lines: WheelScrollLines = "auto", accelerate = !terminalAcceleratesWheel()) {
+	constructor(
+		lines: WheelScrollLines = "auto",
+		accelerate = !terminalAcceleratesWheel(),
+		baseLines = process.platform === "win32" ? 3 : 1,
+	) {
 		this.lines = lines;
 		this.accelerate = accelerate;
+		this.baseLines = baseLines;
 	}
 
 	setLines(lines: WheelScrollLines): void {
@@ -62,12 +68,12 @@ export class WheelScrollAccelerator {
 		if (!sameGesture) {
 			this.averageGap = undefined;
 			this.carry = 0;
-			return 1;
+			return this.baseLines;
 		}
-		if (gap < BURST_GAP_MS) return 1;
+		if (gap < BURST_GAP_MS) return this.baseLines;
 
 		this.averageGap = this.averageGap === undefined ? gap : (this.averageGap + gap) / 2;
-		const lines = Math.min(MAX_AUTO_LINES, Math.max(1, REFERENCE_GAP_MS / this.averageGap)) + this.carry;
+		const lines = Math.min(MAX_AUTO_LINES, Math.max(this.baseLines, REFERENCE_GAP_MS / this.averageGap)) + this.carry;
 		const whole = Math.floor(lines);
 		this.carry = lines - whole;
 		return whole;

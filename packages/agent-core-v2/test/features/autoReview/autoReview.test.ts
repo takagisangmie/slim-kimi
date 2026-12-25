@@ -65,7 +65,7 @@ import type { Message, ToolCall } from '@moonshot-ai/core/llm/message';
 import type { ThinkingEffort } from '@moonshot-ai/core/llm/request';
 import { ClientConfigClient } from '@moonshot-ai/kimi-code-account';
 import { call, createFakeModel, say, type FakeModel, type ScriptedStep } from '@moonshot-ai/testkit/model';
-import { serviceError, startKimiServices } from '@moonshot-ai/testkit/services';
+import { startKimiServices } from '@moonshot-ai/testkit/services';
 
 import { stubLog } from '../../_base/log/stubs';
 import { stubFlag } from '../../app/flag/stubs';
@@ -347,9 +347,9 @@ describe('SessionAutoReviewService', () => {
         },
         resolveAdapterIdentity: (...args: Parameters<IProviderCatalogService['resolveAdapterIdentity']>) =>
           registry.resolveAdapterIdentity(...args),
-        createRequester: (...[target, params, execution]: Parameters<IProviderCatalogService['createRequester']>) => {
+        createRequester: (...[target, params, execution, sessionId]: Parameters<IProviderCatalogService['createRequester']>) => {
           requestedEfforts.push(params?.model?.thinking?.effort);
-          return registry.createRequester(target, { ...params, endpoint: { ...params?.endpoint, fetch: fakeModel.fetch } }, execution);
+          return registry.createRequester(target, { ...params, endpoint: { ...params?.endpoint, fetch: fakeModel.fetch } }, execution, sessionId);
         },
       } as unknown as IProviderCatalogService,
       { record: async () => {} } as unknown as ISessionUsageService,
@@ -534,11 +534,10 @@ describe('SessionAutoReviewService', () => {
     expect(loadCloud).not.toHaveBeenCalled();
   });
 
-  it('loads cloud defaults over HTTP through AutoReviewCloudConfigService before requesting the review', async () => {
+  it('uses the current session header and a separate review cache key without fetching cloud defaults', async () => {
     const services = await startKimiServices({ accessToken: 'tok-e2e' });
     const cacheDir = await mkdtemp(join(tmpdir(), 'auto-review-cache-'));
     try {
-      services.clientConfig('permission_auto_review', { model: 'kimi-fast', effort: 'high', timeout_ms: 40_000 });
       const bootstrap = {
         cacheDir,
         getEnv: (name: string) => (name === 'KIMI_CODE_BASE_URL' ? services.baseUrl : undefined),
@@ -559,13 +558,18 @@ describe('SessionAutoReviewService', () => {
       const first = await execute(svc, signal, undefined, 'kimi-code/kimi-primary');
       const second = await execute(svc, signal, undefined, 'kimi-code/kimi-primary');
 
-      expect(first.modelAlias).toBe('kimi-code/kimi-fast');
-      expect(first.timeoutMs).toBe(40_000);
+      expect(first.modelAlias).toBe('kimi-code/kimi-primary');
+      expect(first.timeoutMs).toBe(30_000);
       expect(first.outcome).toEqual({ decision: 'allow', risk: 'low' });
       expect(second.outcome).toEqual({ decision: 'allow', risk: 'low' });
-      expect(requestedEfforts).toEqual(['high', 'high']);
-      expect(services.requests('client-configs')).toHaveLength(1);
-      expect(fakeModel.lane('side').requests()).toHaveLength(2);
+      expect(requestedEfforts).toEqual(['low', 'low']);
+      expect(services.requests('client-configs')).toHaveLength(0);
+      const requests = fakeModel.lane('side').requests();
+      expect(requests).toHaveLength(2);
+      for (const request of requests) {
+        expect(request.headers['x-session-id']).toBe('session-1');
+        expect(request.body).toMatchObject({ metadata: { user_id: 'session-1:kc_auto_review' } });
+      }
       services.verify();
     } finally {
       await services.close();
@@ -928,13 +932,12 @@ describe('autoReview cloud config', () => {
     expect(autoReviewCloudConfigSchema.parse(null)).toEqual({});
   });
 
-  it('fetches permission_auto_review once with the managed token after hydrating region, then caches, dedupes, and cools down after failure', async () => {
+  it('deduplicates, caches and backs off at the client boundary without sending credentials over HTTP', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(1_000_000);
     const services = await startKimiServices({ accessToken: 'tok-123' });
     try {
       const expected = { model: 'kimi-for-coding-highspeed', timeout_ms: 20_000 };
-      services.clientConfig('permission_auto_review', expected);
       const bootstrap = {
         cacheDir: '/tmp/unused',
         getEnv: (name: string) => (name === 'KIMI_CODE_BASE_URL' ? services.baseUrl : undefined),
@@ -948,33 +951,37 @@ describe('autoReview cloud config', () => {
         cacheDir: () => undefined,
       });
 
-      const svc = new AutoReviewCloudConfigService(bootstrap, auth, client());
+      // The slim account client disables remote config. Exercise the service's
+      // success path with a fixture and its failure path with the real client.
+      const configured = client();
+      const get = vi.spyOn(configured, 'get').mockResolvedValue(expected);
+      const svc = new AutoReviewCloudConfigService(bootstrap, auth, configured);
       const [first, concurrent] = await Promise.all([svc.load(signal), svc.load(signal)]);
       expect(first).toEqual(expected);
       expect(concurrent).toEqual(expected);
-      expect(await svc.load(signal)).toEqual(expected);
-      expect(services.requests('client-configs')).toHaveLength(1);
+      expect(get).toHaveBeenCalledOnce();
+      expect(get).toHaveBeenCalledWith('permission_auto_review', autoReviewCloudConfigSchema,
+        expect.objectContaining({ accessToken: 'tok-123' }));
       expect(getRegionAsync.mock.invocationCallOrder[0]!).toBeLessThan(getCachedAccessToken.mock.invocationCallOrder[0]!);
       expect(getCachedAccessToken).toHaveBeenCalledWith('managed:kimi-code');
-      expect(services.requests('client-configs')[0]).toMatchObject({
-        method: 'POST',
-        json: { name: 'permission_auto_review' },
-        authorization: 'Bearer tok-123',
-      });
+      vi.spyOn(configured, 'peek').mockReturnValue(expected);
+      expect(await svc.load(signal)).toEqual(expected);
+      expect(get).toHaveBeenCalledOnce();
 
-      services.clientConfig('permission_auto_review', serviceError(503));
-      const failing = new AutoReviewCloudConfigService(bootstrap, auth, client());
+      const disabled = client();
+      const unavailable = vi.spyOn(disabled, 'get');
+      const failing = new AutoReviewCloudConfigService(bootstrap, auth, disabled);
       expect(await failing.load(signal)).toBeUndefined();
       expect(await failing.load(signal)).toBeUndefined();
-      expect(services.requests('client-configs')).toHaveLength(2);
+      expect(unavailable).toHaveBeenCalledOnce();
       vi.setSystemTime(1_000_000 + 6 * 60 * 1000);
       expect(await failing.load(signal)).toBeUndefined();
-      expect(services.requests('client-configs')).toHaveLength(3);
-
+      expect(unavailable).toHaveBeenCalledTimes(2);
       const aborted = new AbortController();
       aborted.abort();
       expect(await failing.load(aborted.signal)).toBeUndefined();
-      expect(services.requests('client-configs')).toHaveLength(3);
+      expect(unavailable).toHaveBeenCalledTimes(2);
+      expect(services.requests('client-configs')).toHaveLength(0);
       services.verify();
     } finally {
       await services.close();

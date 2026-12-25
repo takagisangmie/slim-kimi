@@ -1,10 +1,18 @@
 # slim-kimi
 
-[简体中文](README.zh-CN.md) · 2.10.2-slim.2 · MIT
+[简体中文](README.zh-CN.md) · 2.10.2-slim.4 · MIT
 
 A trimmed, standalone terminal coding agent compiled directly from Moonshot AI's MIT-licensed `kimi-code` TypeScript monorepo (`apps/kimi-code`, `@moonshot-ai/agent-core-v2`, `@moonshot-ai/core`, `@moonshot-ai/acp-server`, and supporting packages) into a self-contained Node.js 24 Single Executable Application (SEA).
 
 Zero telemetry (`@moonshot-ai/kimi-telemetry` neutralized to no-ops; no OTLP/Sentry/analytics), no vendor OAuth sign-in wall when using a direct API key or custom endpoint, no automatic update checks, and no commercial content-policy refusal boilerplate. Mechanical workspace safety (workspace containment, secret redaction, permission modes, CRLF/BOM handling, and process-tree cleanup) is preserved.
+
+## Changes in 2.10.2-slim.4
+
+On Windows, fullscreen mode now tracks mouse motion only while a button is pressed. Clicks, text selection and scrollbar dragging still work. With `wheel_scroll_lines = "auto"`, a single notch moves three lines and faster spins can reach six per event. Set `wheel_scroll_lines = 1` (or another positive integer) in `~/.kimi-code/tui.toml` for a fixed step. Scrolling reuses unchanged terminal rows when that reduces output.
+
+## Changes in 2.10.2-slim.3
+
+Direct Anthropic, OpenAI Chat and OpenAI Responses requests include `x-session-id`. The provider sees the same conversation ID on every turn, tool follow-up, retry and compaction, including after `-S` or `--continue`. Use `/clear` or start a new session to rotate the ID. This header is independent of the existing request body cache keys.
 
 ## Changes in 2.10.2-slim.2
 
@@ -58,7 +66,7 @@ slim-kimi acp
 - `-c, --continue` / `-S, --session [id]`: Resume previous or specific session.
 - `--plan` / `--agent` / `--agent-file` / `--add-dir` / `--skills-dir`: Plan mode, custom agent profiles, additional workspace directories, and explicit skill directories.
 - `export` / `fork` / `provider` / `session` / `acp` / `doctor` / `migrate` / `import-sessions`: Session management, provider catalog/registry management, ACP JSON-RPC server over stdio, config validation, and migration subcommands.
-- `-V, --version`: Print `slim-kimi 2.10.2-slim.2`.
+- `-V, --version`: Print `slim-kimi 2.10.2-slim.4`.
 
 ## Agent tools, teamwork & extensibility
 

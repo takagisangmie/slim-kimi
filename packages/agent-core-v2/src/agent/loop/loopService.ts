@@ -536,6 +536,7 @@ export class AgentLoopService extends Disposable implements IAgentLoopService {
       model,
       params,
       this.requesterExecution,
+      this.sessionContext.sessionId,
     ).with({
       profile: { systemPrompt: config.systemPrompt },
       attributes: { modelAlias: resolved.modelAlias, providerType: model.providerType },

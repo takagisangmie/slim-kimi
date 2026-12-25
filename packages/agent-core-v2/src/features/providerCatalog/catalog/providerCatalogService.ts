@@ -42,7 +42,7 @@ import {
   type InitializedLlmRequester,
   type InitializedLlmRequestPart,
 } from '@moonshot-ai/core/llm/requester';
-import { createLlmHeadersTimeoutFetch } from '@moonshot-ai/core/llm/transport/headers-timeout';
+import { createModelFetch } from './model/sessionHeader';
 import {
   createLlmRequesterExecution,
   type LlmRequesterExecution,
@@ -175,6 +175,7 @@ export interface IProviderCatalogService {
     model: Model,
     part?: InitializedLlmRequestPart,
     execution?: LlmRequesterExecution,
+    sessionId?: string,
   ): InitializedLlmRequester;
 }
 
@@ -815,6 +816,7 @@ export class ProviderCatalogService extends Disposable implements IProviderCatal
     model: Model,
     part?: InitializedLlmRequestPart,
     execution: LlmRequesterExecution = createLlmRequesterExecution(),
+    sessionId?: string,
   ): InitializedLlmRequester {
     const route = routeFor(model, this.presets);
     const base = contentsOf(route.requester);
@@ -840,10 +842,7 @@ export class ProviderCatalogService extends Disposable implements IProviderCatal
     const endpoint: LlmEndpoint = {
       ...base.endpoint,
       ...model.endpoint,
-      fetch:
-        protocolBase.usesEndpointFetch === false
-          ? undefined
-          : (input, init) => createLlmHeadersTimeoutFetch()(input, init),
+      fetch: undefined,
     };
     const initialized = createCoreRequester(execution).with(route.requester).with({
       protocol: {
@@ -870,7 +869,12 @@ export class ProviderCatalogService extends Disposable implements IProviderCatal
     const resolved = initialized.with(part ?? {});
     const spec = contentsOf(resolved).model?.spec;
     if (spec === undefined) throw new TypeError('requester model is not initialized');
-    return resolved.with({ model: { spec: { ...spec, provider: route.providerId } } });
+    return resolved.with({
+      model: { spec: { ...spec, provider: route.providerId } },
+      ...(protocolBase.usesEndpointFetch === false
+        ? {}
+        : { endpoint: { fetch: createModelFetch(sessionId, part?.endpoint?.fetch) } }),
+    });
   }
 }
 
