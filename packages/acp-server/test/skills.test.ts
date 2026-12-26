@@ -119,6 +119,7 @@ describe('acp-server skills / available commands', () => {
 
   async function bootWithFixtureSkill(): Promise<TestClient> {
     homeDir = await mkdtemp(join(tmpdir(), 'acp-skills-turn-'));
+    await mkdir(join(homeDir, '.git'));
     model = createFakeModel();
     await model.listen();
     await writeKimiConfig(homeDir, fakeModelConfig(model, { type: 'openai' }));
@@ -292,6 +293,7 @@ describe('acp-server skills / available commands', () => {
 
   it('replays a sub-skill on session/load under the command name the session advertises', async () => {
     homeDir = await mkdtemp(join(tmpdir(), 'acp-skills-sub-'));
+    await mkdir(join(homeDir, '.git'));
     model = createFakeModel();
     await model.listen();
     await writeKimiConfig(homeDir, fakeModelConfig(model, { type: 'openai' }));

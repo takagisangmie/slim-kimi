@@ -387,7 +387,7 @@ importers:
         specifier: ^4.0.3
         version: 4.0.3(patch_hash=d517f8ad079ffd0342abc575ee73b44ddba034d4d6e174060b4b1eac05cd7bff)
       cross-spawn:
-        specifier: ^7.0.6
+        specifier: ^7.1.2
         version: 7.1.2
       ignore:
         specifier: ^5.3.2

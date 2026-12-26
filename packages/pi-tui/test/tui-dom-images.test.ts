@@ -8,7 +8,8 @@ import { VStack } from "../src/components/v-stack.ts";
 import { parseAnsiLine } from "../src/dom/ansi-line.ts";
 import { AnsiComponentElement, DOM_ELEMENT, type DomComponent } from "../src/dom/ansi-component-element.ts";
 import { renderElementToAnsiLines } from "../src/dom/document.ts";
-import { Box as ElementBox, CellCanvas, type PaintContext } from "../src/dom/element.ts";
+import { Box as ElementBox, CellCanvas, type PaintContext, ScrollView as ElementScrollView } from "../src/dom/element.ts";
+import { Dialog } from "../src/dom/dialog.ts";
 import { Image as ImageElement } from "../src/dom/image.ts";
 import { Popover } from "../src/dom/popover.ts";
 import { TextBlock } from "../src/dom/text.ts";
@@ -34,6 +35,13 @@ const IMAGE_COUNT = MAX_CACHED_OFFSCREEN_KITTY_IMAGES + 4;
 const FIRST_IMAGE_ID = 7100;
 const KITTY: TerminalCapabilities = { images: "kitty", trueColor: true, hyperlinks: true };
 const ITERM2: TerminalCapabilities = { images: "iterm2", trueColor: true, hyperlinks: true };
+
+// Windows can reassert mouse modes asynchronously after a frame is drawn.
+function lastFrame(writes: readonly string[]): string {
+	const frame = writes.findLast((write) => write.includes("\x1b[?2026h"));
+	assert.ok(frame, "expected a synchronized terminal frame");
+	return frame;
+}
 
 class Lines implements Component {
 	private lines: readonly string[];
@@ -329,7 +337,7 @@ describe("TuiDomScreen images", () => {
 
 		await pair.step("scroll an image partly above the transcript", (side) => side.fixture.transcript.scrollBy(-2));
 		const cropped = /\x1b_G[^;]*,y=\d+,h=\d+,r=2;/;
-		assert.match(pair.dom.terminal.writes.at(-1) ?? "", cropped, "crops the image cut off at the top");
+		assert.match(lastFrame(pair.dom.terminal.writes), cropped, "crops the image cut off at the top");
 		await pair.step("a message above the images grows", (side) =>
 			side.fixture.messages[IMAGE_COUNT - 2]!.setLines(["message", "grown"]),
 		);
@@ -346,7 +354,7 @@ describe("TuiDomScreen images", () => {
 		await pair.step("first frame", () => {});
 		await pair.step("scroll an image partly above the transcript", (side) => side.fixture.transcript.scrollBy(-2));
 		const cropped = /\x1b\[\d+;3H\x1b_G[^;]*,y=\d+,h=\d+,r=2;/;
-		assert.match(pair.dom.terminal.writes.at(-1) ?? "", cropped, "crops the image cut off at the top in its column");
+		assert.match(lastFrame(pair.dom.terminal.writes), cropped, "crops the image cut off at the top in its column");
 		await pair.step("a message above the images grows", (side) =>
 			side.fixture.messages[IMAGE_COUNT - 2]!.setLines(["message", "grown"]),
 		);
@@ -368,7 +376,7 @@ describe("TuiDomScreen images", () => {
 		await pair.step("an overlay holding an image", (side) => {
 			side.tui.showOverlay(new Lines([image, "", "caption"]), { row: 3, col: 10, width: 12 });
 		});
-		assert.ok(pair.alt.terminal.writes.at(-1)?.includes(`i=${imageId};`));
+		assert.ok(lastFrame(pair.alt.terminal.writes)?.includes(`i=${imageId};`));
 		await pair.step("hide the overlay holding the image", (side) => side.tui.hideOverlay());
 		await pair.step("hide the overlay over an image", (side) => side.tui.hideOverlay());
 		await pair.stop();
@@ -389,7 +397,7 @@ describe("TuiDomScreen images", () => {
 		tui.showOverlay(new Lines(["PANEL"]), { row: ROWS - 3, col: 12, width: 8 });
 		tui.renderNow();
 		await terminal.flush();
-		const frame = terminal.writes.at(-1) ?? "";
+		const frame = lastFrame(terminal.writes);
 		assert.ok(terminal.getViewport()[ROWS - 3]?.includes("PANEL"));
 		const placement = `\x1b_Ga=p,q=2,C=1,c=4,r=3,i=${FIRST_IMAGE_ID + IMAGE_COUNT}\x1b\\`;
 		assert.strictEqual(imageCommands(frame).at(-1), `row ${ROWS - 2}, 0 rows erased after: ${placement}`);
@@ -410,10 +418,10 @@ describe("TuiDomScreen images", () => {
 
 		tui.host.flash("copied");
 		assert.strictEqual((await tui.draw())[0], "   copied");
-		assert.match(tui.writes.at(-1)!, /\x1b\[1;1H\x1b_Ga=p,q=2,C=1,c=4,r=3,i=\d+\x1b\\/);
+		assert.match(lastFrame(tui.writes), /\x1b\[1;1H\x1b_Ga=p,q=2,C=1,c=4,r=3,i=\d+\x1b\\/);
 		transcript.scrollBy(-1);
 		assert.strictEqual((await tui.draw())[3], "   jump");
-		assert.match(tui.writes.at(-1)!, /\x1b\[2;1H\x1b_Ga=p,q=2,C=1,c=4,r=3,i=\d+\x1b\\/);
+		assert.match(lastFrame(tui.writes), /\x1b\[2;1H\x1b_Ga=p,q=2,C=1,c=4,r=3,i=\d+\x1b\\/);
 		tui.stop();
 	});
 
@@ -423,7 +431,10 @@ describe("TuiDomScreen images", () => {
 		assert.ok(pair.alt.terminal.getViewport().some((line) => line.includes("[Image:")));
 		await pair.step("scroll to the raw image", (side) => side.fixture.transcript.scrollToStart());
 		await pair.step("scroll the raw image away", (side) => side.fixture.transcript.scrollBy(1));
-		assert.ok(pair.alt.terminal.writes.at(-1)?.includes("\x1b[2J"));
+		const lastFrame = pair.alt.terminal.writes.findLast(
+			(write) => write.startsWith("\x1b[?2026h") && write.endsWith("\x1b[?2026l"),
+		);
+		assert.ok(lastFrame?.includes("\x1b[2J"));
 		await pair.step("scroll the raw image back", (side) => side.fixture.transcript.scrollBy(-1));
 		await pair.step("resize", (side) => side.terminal.resize(COLUMNS + 4, ROWS + 2));
 		await pair.stop();
@@ -486,7 +497,28 @@ describe("TuiDomScreen image elements", () => {
 		popover.show();
 		const screen = await tui.draw();
 		assert.deepStrictEqual(screen.slice(0, 5), ["╭────────╮", "│        │", "│        │", "│        │", "╰────────╯"]);
-		assert.match(tui.writes.at(-1)!, /\x1b\[2;2H\x1b_Ga=T,f=100,q=2,C=1,c=8,r=3,i=\d+;/);
+		assert.match(lastFrame(tui.writes), /\x1b\[2;2H\x1b_Ga=T,f=100,q=2,C=1,c=8,r=3,i=\d+;/);
+		tui.stop();
+	});
+
+	it("leaves out every image under a modal dialog, even outside its box, and places them again when it closes", async () => {
+		const mounted = new MountedBox();
+		const dialog = new Dialog();
+		dialog.append(new TextBlock("ok"));
+		mounted.box.append(pictureElement(), new TextBlock("text"), dialog);
+		const tui = new TestTui(20, 6);
+		await tui.start();
+		tui.host.setLayoutRoot(new VStack([{ component: mounted, basis: 6, shrink: 0 }]));
+		await tui.draw();
+		assert.match(lastFrame(tui.writes), /\x1b\[1;1H\x1b_Ga=T,f=100,q=2,C=1,c=8,r=3,i=\d+;/);
+
+		dialog.showModal();
+		await tui.draw();
+		assert.deepStrictEqual(imageCommands(lastFrame(tui.writes)), ["row none, 6 rows erased after: \x1b_Ga=d,d=a,q=2\x1b\\"]);
+
+		dialog.close();
+		await tui.draw();
+		assert.match(lastFrame(tui.writes), /\x1b\[1;1H\x1b_Ga=p,q=2,C=1,c=8,r=3,i=\d+\x1b\\/);
 		tui.stop();
 	});
 
@@ -502,15 +534,40 @@ describe("TuiDomScreen image elements", () => {
 		await tui.start();
 		tui.host.setLayoutRoot(new VStack([{ component: mounted, basis: 4, shrink: 0 }]));
 		await tui.draw();
-		assert.match(tui.writes.at(-1)!, /\x1b\[1;1H\x1b_Ga=T,f=100,q=2,C=1,c=8,r=3,i=\d+;/);
+		assert.match(lastFrame(tui.writes), /\x1b\[1;1H\x1b_Ga=T,f=100,q=2,C=1,c=8,r=3,i=\d+;/);
 
 		popover.show();
 		await tui.draw();
-		assert.deepStrictEqual(imageCommands(tui.writes.at(-1)!), ["row none, 4 rows erased after: \x1b_Ga=d,d=a,q=2\x1b\\"]);
+		assert.deepStrictEqual(imageCommands(lastFrame(tui.writes)), ["row none, 4 rows erased after: \x1b_Ga=d,d=a,q=2\x1b\\"]);
 
 		popover.close();
 		await tui.draw();
-		assert.match(tui.writes.at(-1)!, /\x1b\[1;1H\x1b_Ga=p,q=2,C=1,c=8,r=3,i=\d+\x1b\\/);
+		assert.match(lastFrame(tui.writes), /\x1b\[1;1H\x1b_Ga=p,q=2,C=1,c=8,r=3,i=\d+\x1b\\/);
+		tui.stop();
+	});
+
+	it("skips a horizontally clipped legacy image when the page scrolls past its first row", async () => {
+		setCapabilities(KITTY);
+		const mounted = new MountedBox();
+		const sideways = new ElementScrollView();
+		Object.assign(sideways.style, { overflowX: "auto", scrollbarWidth: "none" });
+		const legacy = new AnsiComponentElement(
+			new Lines([...imageLines(0), ...Array.from({ length: 12 }, (_, index) => `row ${index}`)]),
+		);
+		Object.assign(legacy.style, { width: 30, flexShrink: 0 });
+		sideways.append(legacy);
+		mounted.box.append(sideways);
+		const transcript = new ScrollView(mounted, { follow: "end", primary: true, scrollbar: "hidden" });
+		const tui = new TestTui(20, 6);
+		await tui.start();
+		tui.host.setLayoutRoot(new VStack([{ component: transcript, basis: 0, grow: 1, minSize: 1 }]));
+		transcript.scrollTo(0);
+		await tui.draw();
+		sideways.scrollLeft = 4;
+		await tui.draw();
+		transcript.scrollTo(1);
+		const screen = await tui.draw();
+		assert.strictEqual(screen[0], "");
 		tui.stop();
 	});
 });

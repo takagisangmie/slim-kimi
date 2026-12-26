@@ -311,9 +311,8 @@ describe('acp-server session lifecycle', () => {
         cwd: homeDir,
         mcpServers: [],
       })) as { sessionId: string; configOptions?: unknown[]; modes?: unknown };
-      expect(started).toEqual([
-        expect.objectContaining({ sessionId: forked.sessionId, resumed: false, source: 'fork' }),
-      ]);
+      // The slim telemetry service must stay silent even for a successful fork.
+      expect(started).toEqual([]);
       expect(forked.sessionId).toMatch(/^session_/);
       expect(forked.sessionId).not.toBe(created.sessionId);
       const forkedHandle = c.server.core.accessor.get(ISessionManager).get(forked.sessionId)!;
@@ -378,13 +377,7 @@ describe('acp-server session lifecycle', () => {
         cwd: homeDir,
         mcpServers: [],
       })) as { sessionId: string };
-      expect(started).toEqual([
-        expect.objectContaining({
-          sessionId: legacyForked.sessionId,
-          resumed: false,
-          source: 'fork',
-        }),
-      ]);
+      expect(started).toEqual([]);
       telemetrySub.dispose();
       const legacyHandle = c.server.core.accessor.get(ISessionManager).get(legacyForked.sessionId)!;
       const legacyMain = await ensureMainAgent(legacyHandle);

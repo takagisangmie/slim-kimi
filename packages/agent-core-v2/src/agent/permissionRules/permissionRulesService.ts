@@ -39,7 +39,8 @@ export class AgentPermissionRulesService implements IAgentPermissionRulesService
       process.env[KIMI_PERMISSION_DENY_ENV] === '1'
         ? DENY_ALL_MUTATING_TOOLS.map((pattern) => ({
             decision: 'deny' as const,
-            scope: 'session-runtime' as const,
+            // CLI overrides must participate in configured denials, before approval history.
+            scope: 'turn-override' as const,
             pattern,
             reason: 'Denied by --permission deny',
           }))

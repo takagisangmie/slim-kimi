@@ -272,17 +272,20 @@ describe('plugin manifest parser', () => {
 
     const outsideDir = await mkdtemp(join(tmpdir(), 'plugin-outside-'));
     await writeFile(join(outsideDir, 'secret.md'), 'outside content', 'utf8');
-    await symlink(join(outsideDir, 'secret.md'), join(dir, 'linked.md'));
+    // A directory junction exercises the same realpath boundary on unprivileged Windows.
+    const link = process.platform === 'win32' ? './linked/secret.md' : './linked.md';
+    if (process.platform === 'win32') await symlink(outsideDir, join(dir, 'linked'), 'junction');
+    else await symlink(join(outsideDir, 'secret.md'), join(dir, 'linked.md'));
     await writeFile(
       join(dir, 'kimi.plugin.json'),
-      JSON.stringify({ name: 'demo', systemPromptPath: './linked.md' }),
+      JSON.stringify({ name: 'demo', systemPromptPath: link }),
       'utf8',
     );
 
     const linked = await parseManifest(dir);
     expect(linked.manifest?.systemPrompt).toBeUndefined();
     expect(linked.diagnostics.map((d) => d.message)).toEqual([
-      '"systemPromptPath" path resolves outside the plugin (./linked.md)',
+      `"systemPromptPath" path resolves outside the plugin (${link})`,
     ]);
     await rm(outsideDir, { recursive: true, force: true });
   });

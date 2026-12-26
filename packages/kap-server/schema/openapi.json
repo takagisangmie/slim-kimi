@@ -3407,7 +3407,8 @@
             "enum": [
               "local-path",
               "zip-url",
-              "github"
+              "github",
+              "git"
             ],
             "type": "string"
           },
@@ -11710,6 +11711,12 @@
                               ],
                               "type": "boolean"
                             },
+                            "prompt_submit_ack": {
+                              "enum": [
+                                true
+                              ],
+                              "type": "boolean"
+                            },
                             "session_continue": {
                               "enum": [
                                 true
@@ -11744,7 +11751,8 @@
                             "interactions_list",
                             "session_wait",
                             "agent_close",
-                            "session_continue"
+                            "session_continue",
+                            "prompt_submit_ack"
                           ],
                           "type": "object"
                         },
@@ -12198,60 +12206,70 @@
                       "type": "number"
                     },
                     "data": {
-                      "additionalProperties": false,
-                      "nullable": true,
-                      "properties": {
-                        "error_message": {
-                          "type": "string"
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "error_message": {
+                              "type": "string"
+                            },
+                            "expires_at": {},
+                            "expires_in": {
+                              "exclusiveMinimum": true,
+                              "maximum": 9007199254740991,
+                              "type": "integer"
+                            },
+                            "flow_id": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "interval": {
+                              "exclusiveMinimum": true,
+                              "maximum": 9007199254740991,
+                              "type": "integer"
+                            },
+                            "provider": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "resolved_at": {},
+                            "status": {
+                              "$ref": "#/components/schemas/GetOauthLoginResponseStatus"
+                            },
+                            "user_code": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "verification_uri": {
+                              "format": "uri",
+                              "type": "string"
+                            },
+                            "verification_uri_complete": {
+                              "format": "uri",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "flow_id",
+                            "provider",
+                            "status",
+                            "verification_uri",
+                            "verification_uri_complete",
+                            "user_code",
+                            "expires_in",
+                            "expires_at",
+                            "interval"
+                          ],
+                          "type": "object"
                         },
-                        "expires_at": {},
-                        "expires_in": {
-                          "exclusiveMinimum": true,
-                          "maximum": 9007199254740991,
-                          "type": "integer"
-                        },
-                        "flow_id": {
-                          "minLength": 1,
-                          "type": "string"
-                        },
-                        "interval": {
-                          "exclusiveMinimum": true,
-                          "maximum": 9007199254740991,
-                          "type": "integer"
-                        },
-                        "provider": {
-                          "minLength": 1,
-                          "type": "string"
-                        },
-                        "resolved_at": {},
-                        "status": {
-                          "$ref": "#/components/schemas/GetOauthLoginResponseStatus"
-                        },
-                        "user_code": {
-                          "minLength": 1,
-                          "type": "string"
-                        },
-                        "verification_uri": {
-                          "format": "uri",
-                          "type": "string"
-                        },
-                        "verification_uri_complete": {
-                          "format": "uri",
+                        {
+                          "enum": [
+                            null
+                          ],
+                          "nullable": true,
                           "type": "string"
                         }
-                      },
-                      "required": [
-                        "flow_id",
-                        "provider",
-                        "status",
-                        "verification_uri",
-                        "verification_uri_complete",
-                        "user_code",
-                        "expires_in",
-                        "expires_at",
-                        "interval"
-                      ],
-                      "type": "object"
+                      ]
                     },
                     "details": {},
                     "msg": {
@@ -13876,7 +13894,8 @@
                               "enum": [
                                 "local-path",
                                 "zip-url",
-                                "github"
+                                "github",
+                                "git"
                               ],
                               "type": "string"
                             },
@@ -16937,6 +16956,13 @@
                                     ],
                                     "type": "string"
                                   },
+                                  "prompt_ids": {
+                                    "items": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "type": "array"
+                                  },
                                   "retry": {
                                     "additionalProperties": false,
                                     "properties": {
@@ -19114,6 +19140,12 @@
                         "data": {
                           "additionalProperties": false,
                           "properties": {
+                            "aborted": {
+                              "enum": [
+                                true
+                              ],
+                              "type": "boolean"
+                            },
                             "accepted_as": {
                               "enum": [
                                 "turn",
@@ -19136,15 +19168,12 @@
                             },
                             "status": {
                               "enum": [
-                                "running",
-                                "queued",
-                                "blocked",
-                                "failed"
+                                "queued"
                               ],
                               "type": "string"
                             },
-                            "turn_id": {
-                              "type": "string"
+                            "submitted": {
+                              "type": "boolean"
                             },
                             "user_message_id": {
                               "minLength": 1,
@@ -19154,10 +19183,9 @@
                           "required": [
                             "prompt_id",
                             "user_message_id",
-                            "status",
                             "content",
                             "created_at",
-                            "accepted_as"
+                            "submitted"
                           ],
                           "type": "object"
                         },
@@ -19771,6 +19799,10 @@
                                 true
                               ],
                               "type": "boolean"
+                            },
+                            "prompt_id": {
+                              "minLength": 1,
+                              "type": "string"
                             },
                             "skill_name": {
                               "minLength": 1,

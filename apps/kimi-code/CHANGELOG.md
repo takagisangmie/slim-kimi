@@ -1,5 +1,11 @@
 # @moonshot-ai/kimi-code
 
+## 2.11.0-slim.1
+
+- `TaskOutput` can wait for background work and return only new output. `TaskList` shows durations and task details. Existing sessions that used `WaitFor` can still call it.
+- MCP follows every tool-list page. Plugins can be installed from GitLab, custom Git hosts and monorepo subdirectories. ACP reports session switches and compaction results.
+- Fixed token accounting for cached requests, missing provider error details and delayed terminal reports leaking into the editor. The three direct API modes, session headers, large defaults and Windows scrolling behavior are preserved.
+
 ## 2.10.2-slim.4
 
 On Windows, fullscreen mode now tracks mouse motion only while a button is pressed. Clicks, text selection and scrollbar dragging still work. With `wheel_scroll_lines = "auto"`, a single notch moves three lines and faster spins can reach six per event. Set `wheel_scroll_lines = 1` (or another positive integer) in `~/.kimi-code/tui.toml` for a fixed step. Scrolling reuses unchanged terminal rows when that reduces output.

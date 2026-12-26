@@ -249,6 +249,7 @@ export interface PlanSubmittedEvent {
 
 export interface PlanResolvedEvent {
   outcome:
+    | 'error'
     | 'approved'
     | 'dismissed'
     | 'rejected_and_exited'
@@ -394,12 +395,37 @@ export interface BackgroundTaskCompletedEvent {
   status: 'running' | 'completed' | 'failed' | 'timed_out' | 'killed' | 'lost';
 }
 
+export interface TaskOutputCompletedEvent {
+  outcome: 'completed' | 'snapshot' | 'timed_out' | 'task_not_found' | 'aborted' | 'interrupted';
+  timeout_ms: number;
+  waited_ms: number;
+  has_task_id: boolean;
+  extra_completed_count: number;
+}
+
 export interface WaitForCompletedEvent {
   outcome: 'completed' | 'timed_out' | 'task_not_found' | 'aborted' | 'interrupted';
   timeout_ms: number;
   waited_ms: number;
   has_task_id: boolean;
   extra_completed_count: number;
+}
+
+export interface DeprecatedToolCalledEvent {
+  turn_id?: number;
+  tool_call_id: string;
+  tool_name: string;
+  request_id?: string;
+}
+
+export interface BashCommandExecutedEvent {
+  turn_id?: number;
+  tool_call_id: string;
+  request_id?: string;
+  run_in_background: boolean;
+  nonsense_kind: 'raw_sleep' | 'no_output' | 'noop_only' | 'sleep_with_output';
+  sleep_seconds?: number;
+  output_content?: string;
 }
 
 export interface ModelSwitchEvent {
@@ -1394,6 +1420,21 @@ export const telemetryEventDefinitions = {
       vacuous_dropped: 'Messages dropped because every recorded part serialized to nothing',
     },
   }),
+  bash_command_executed: defineAgentTelemetryEvent<BashCommandExecutedEvent>({
+    owner: 'kimi-code',
+    comment: 'A Bash tool call with a sleep command or a no-op-only command such as true settles execution.',
+    properties: {
+      turn_id: 'Per-agent turn index (main or subagent); pair with agent_id to locate a turn within a session',
+      tool_call_id: 'Provider-assigned tool call id',
+      request_id: 'Trace id of the LLM request that produced this tool call; absent for non-Kimi protocols',
+      run_in_background: 'Whether the command was launched with run_in_background=true',
+      nonsense_kind:
+        'raw_sleep for sleep-only commands, no_output for sleep plus no-op commands (true, :, exit 0), noop_only for no-op-only commands without sleep (such as bare true), and sleep_with_output for other sleep-containing commands',
+      sleep_seconds: 'Parsed total duration in seconds of sleep segment duration arguments when present',
+      output_content:
+        'Non-empty text output delivered with the settled tool call, truncated to 8000 code units on UTF-16 code point boundaries; omitted when empty',
+    },
+  }),
   background_task_created: defineAgentTelemetryEvent<BackgroundTaskCreatedEvent>({
     owner: 'kimi-code',
     comment: 'A background task is created.',
@@ -1412,9 +1453,21 @@ export const telemetryEventDefinitions = {
       status: 'Terminal task status',
     },
   }),
+  task_output_completed: defineAgentTelemetryEvent<TaskOutputCompletedEvent>({
+    owner: 'kimi-code',
+    comment: 'A TaskOutput tool call returns.',
+    properties: {
+      outcome:
+        'How the call ended: non-blocking snapshot, the task finished, the wait timed out, the task id was unknown, or the wait was aborted',
+      timeout_ms: 'Timeout argument in milliseconds',
+      waited_ms: 'Actual wall-clock wait time in milliseconds',
+      has_task_id: 'Whether a specific task id was given',
+      extra_completed_count: 'Number of additional tasks that finished within the wait window',
+    },
+  }),
   wait_for_completed: defineAgentTelemetryEvent<WaitForCompletedEvent>({
     owner: 'kimi-code',
-    comment: 'A WaitFor tool call returns.',
+    comment: 'A legacy WaitFor tool call returns in a session created before WaitFor was retired.',
     properties: {
       outcome:
         'How the wait ended: the waited task finished, the wait timed out, the task id was unknown, or the wait was aborted',
@@ -1422,6 +1475,16 @@ export const telemetryEventDefinitions = {
       waited_ms: 'Actual wall-clock wait time in milliseconds',
       has_task_id: 'Whether a specific task id was given',
       extra_completed_count: 'Number of additional tasks that finished within the wait window',
+    },
+  }),
+  deprecated_tool_called: defineAgentTelemetryEvent<DeprecatedToolCalledEvent>({
+    owner: 'kimi-code',
+    comment: 'A retired built-in tool starts executing in a restored legacy session.',
+    properties: {
+      turn_id: 'Per-agent turn index (main or subagent); pair with agent_id to locate a turn within a session',
+      tool_call_id: 'Provider-assigned tool call id',
+      tool_name: 'Retired tool name',
+      request_id: 'Trace id of the LLM request that produced the tool call; absent for non-Kimi protocols',
     },
   }),
   model_switch: defineAgentTelemetryEvent<ModelSwitchEvent>({

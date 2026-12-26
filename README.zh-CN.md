@@ -1,10 +1,16 @@
 # slim-kimi
 
-[English](README.md) · 2.10.2-slim.4 · MIT
+[English](README.md) · 2.11.0-slim.1 · MIT
 
 基于 Moonshot AI MIT 开源 `kimi-code` TypeScript Monorepo（`apps/kimi-code`、`@moonshot-ai/agent-core-v2`、`@moonshot-ai/core`、`@moonshot-ai/acp-server` 等核心工作区包）裁剪并打包为 Node.js 24 Single Executable Application (SEA) 的独立命令行编程助手。
 
 零遥测（`@moonshot-ai/kimi-telemetry` 已空实现化，无 OTLP / Sentry / 数据分析上报）、使用直连 API Key 或自定义端点时无厂商 OAuth 登录墙、无自动更新检查、无商业化拒答模板；保留工作区路径限制、敏感信息脱敏、权限模式（`allow`/`ask`/`deny`）、CRLF/BOM 保留及进程树清理等工程安全机制。
+
+## 2.11.0-slim.1 更新
+
+- `TaskOutput` 支持阻塞等待和增量读取，`TaskList` 补充任务信息与耗时。旧会话仍可使用原有的 `WaitFor`。
+- MCP 会读取全部工具分页。插件支持 GitLab、自定义 Git 主机和单仓库子目录。ACP 会提示会话切换并说明压缩结果。
+- 修正缓存读写用量统计、上游错误信息缺失和终端延迟响应误入输入框的问题。保留三种 API 直连、会话标识、大上下文默认值与 Windows 滚动优化。
 
 ## 2.10.2-slim.4 更新
 
@@ -66,13 +72,13 @@ slim-kimi acp
 - `-c, --continue` / `-S, --session [id]`：恢复上次或指定会话。
 - `--plan` / `--agent` / `--agent-file` / `--add-dir` / `--skills-dir`：计划模式、自定义 Agent、附加工作区目录与显式技能目录。
 - `export` / `fork` / `provider` / `session` / `acp` / `doctor` / `migrate` / `import-sessions`：会话导出/分叉/列表、Provider 注册表与目录管理、stdio ACP 服务、配置诊断与迁移子命令。
-- `-V, --version`：输出 `slim-kimi 2.10.2-slim.4`。
+- `-V, --version`：输出 `slim-kimi 2.11.0-slim.1`。
 
 ## Agent 工具、多 Agent 协作与扩展能力
 
 - **基础与工作区工具**：`Read`、`ReadMediaFile`、`Write`、`Edit`、`Bash`、`Glob`、`Grep`、`FetchURL`、`WebSearch`（配置搜索服务后可用）、`TodoList`、`AskUserQuestion`、`NotifyUser`、`ExitPlanMode`、`Skill`、`select_tools`。
 - **多 Agent / 团队协作（Teamwork）**：
-  - `Agent` 子代理调度（支持 `coder`、`explore`、`plan` 与自定义 `.agents/` / `~/.kimi-code/agents/*.md`、后台运行、`resume`、`TaskList`、`TaskOutput`、`TaskStop`、`WaitFor`）。
+  - `Agent` 子代理调度（支持 `coder`、`explore`、`plan` 与自定义 `.agents/` / `~/.kimi-code/agents/*.md`、后台运行、`resume`、`TaskList`、`TaskOutput`、`TaskStop`）。
   - `AgentSwarm` 并行多代理协作（通过 `/swarm on` 或 `/swarm <task>` 启用）。
   - `TowerExec` 基于 Git Worktree 隔离的多 Agent 协同编排（通过 `/lab` 开启 Tower mode、`[experimental.cli] tower = true` 或 `KIMI_CODE_EXPERIMENTAL_TOWER=1` 启用，`/tower` 控制）。
 - **自主目标与定时任务**：`CreateGoal`、`GetGoal`、`SetGoalBudget`、`UpdateGoal`（`/goal`）、`CronCreate`、`CronList`、`CronDelete`。

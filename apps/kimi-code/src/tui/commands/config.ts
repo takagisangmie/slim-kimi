@@ -10,7 +10,7 @@ import {
   type Session,
   type ThinkingEffort,
 } from '@moonshot-ai/kimi-code-sdk/lite';
-import { isKittyProtocolActive, isViewportTUI } from '@moonshot-ai/pi-tui';
+import { isKittyProtocolActive, isViewportTUI, TuiDomScreen } from '@moonshot-ai/pi-tui';
 
 import { EditorSelectorComponent } from '../components/dialogs/editor-selector';
 import { EffortSelectorComponent } from '../components/dialogs/effort-selector';
@@ -19,6 +19,7 @@ import {
   type ExperimentalFeatureDraftChange,
 } from '../components/dialogs/experiments-selector';
 import { MermaidPreferenceSelectorComponent } from '../components/dialogs/mermaid-preference-selector';
+import { ModelPickerDialog } from '../components/dialogs/model-picker-dialog';
 import { modelDisplayName, segmentsFor } from '../components/dialogs/model-selector';
 import { FollowUpBehaviorSelectorComponent } from '../components/dialogs/follow-up-behavior-selector';
 import { ModelSwitchConfirmDialogComponent } from '../components/dialogs/model-switch-confirm-dialog';
@@ -525,6 +526,25 @@ export async function showModelPicker(host: SlashCommandHost, selectedValue: str
     host.showNotice('No models configured', DIRECT_MODEL_SETUP);
     return;
   }
+  if (host.state.ui instanceof TuiDomScreen) {
+    new ModelPickerDialog(host.state.ui, host.state, {
+      models,
+      providers: host.state.appState.availableProviders,
+      currentValue: host.state.appState.model,
+      selectedValue,
+      currentThinkingEffort: host.state.appState.thinkingEffort,
+      warning: hasConversationHistory(host) ? MODEL_SWITCH_CACHE_WARNING : undefined,
+      effortDescriptions: effortDescriptions(),
+      onSelect: ({ alias, thinking }) => {
+        confirmThenPerformModelSwitch(host, alias, thinking, 'model');
+      },
+      onSessionOnlySelect: ({ alias, thinking }) => {
+        confirmThenPerformModelSwitch(host, alias, thinking, 'session');
+      },
+      onCancel: () => {},
+    }).open();
+    return;
+  }
   host.mountEditorReplacement(
     new TabbedModelSelectorComponent({
       models,
@@ -611,6 +631,7 @@ function matchedEffortSwitchRule(host: SlashCommandHost, thinking: ThinkingEffor
     previous,
     thinking,
     hasConversationHistory(host) ? 'old' : 'new',
+    model.model,
   );
 }
 
@@ -761,6 +782,22 @@ function showSecondaryModelPicker(
   selectedValue?: string,
   title = ' Select a secondary model (subagents)',
 ): void {
+  if (host.state.ui instanceof TuiDomScreen) {
+    new ModelPickerDialog(host.state.ui, host.state, {
+      models,
+      providers: host.state.appState.availableProviders,
+      currentValue,
+      selectedValue,
+      currentThinkingEffort: 'off',
+      thinkingControl: false,
+      title,
+      onSelect: ({ alias }) => {
+        void performSecondaryModelSave(host, alias);
+      },
+      onCancel: () => {},
+    }).open();
+    return;
+  }
   host.mountEditorReplacement(
     new TabbedModelSelectorComponent({
       models,

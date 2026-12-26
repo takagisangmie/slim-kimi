@@ -5,6 +5,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 
+import * as telemetry from '@moonshot-ai/kimi-telemetry';
 import {
   deleteAllKittyImages,
   resetCapabilitiesCache,
@@ -632,7 +633,7 @@ function emitTurn(driver: MessageDriver, turnId: number, between?: () => void): 
   );
   between?.();
   driver.sessionEventHandler.handleEvent(
-    { type: 'turn.ended', agentId: 'main', turnId, reason: 'completed' } as Event,
+    { type: 'turn.ended', agentId: 'main', turnId, reason: 'completed', continuation: 'none' } as Event,
     () => {},
   );
 }
@@ -698,6 +699,43 @@ describe('KimiTUI message flow', () => {
       planMode: undefined,
     });
     expect(driver.getCurrentSessionId()).toBe('ses-lazy');
+  });
+
+  it('stays busy until the last follow-up turn when setup failed for the first session', async () => {
+    const session = makeSession({
+      id: 'ses-lazy',
+      setPermission: vi.fn(async () => {
+        throw new Error('permission setup failed');
+      }),
+    });
+    const startupInput: KimiTUIStartupInput = {
+      ...makeStartupInput(),
+      cliOptions: { ...makeStartupInput().cliOptions, model: 'k2' },
+    };
+    const { driver } = await makeDriver(session, {}, startupInput);
+    driver.handleUserInput('hello');
+    await vi.waitFor(() => {
+      expect(stripSgr(renderTranscript(driver))).toContain('Post-create setup failed: permission setup failed');
+    });
+    driver.handleUserInput('hello again');
+    await vi.waitFor(() => {
+      expect(session.prompt).toHaveBeenCalledWith('hello again', { promptId: expect.any(String) });
+    });
+    const runTurn = (turnId: number, continuation: 'turn' | 'none'): void => {
+      const main = { agentId: 'main', sessionId: 'ses-lazy', turnId };
+      for (const event of [
+        { ...main, type: 'turn.started', origin: { kind: 'user' } },
+        { ...main, type: 'turn.ended', reason: 'completed', continuation },
+      ]) {
+        driver.sessionEventHandler.handleEvent(event as Event, vi.fn());
+      }
+    };
+
+    runTurn(1, 'turn');
+    expect(driver.state.appState.streamingPhase).toBe('waiting');
+
+    runTurn(2, 'none');
+    expect(driver.state.appState.streamingPhase).toBe('idle');
   });
 
   it('lazily creates the session for session-requiring slash commands (v2 engine)', async () => {
@@ -2324,7 +2362,7 @@ describe('KimiTUI message flow', () => {
     driver.appendTranscriptEntry({
       id: 'previous-answer', kind: 'assistant', turnId: '1', renderMode: 'markdown', content: 'PREVIOUS-CONCLUSION',
     });
-    emit({ type: 'turn.ended', agentId: 'main', turnId: 1, reason: 'completed' } as Event);
+    emit({ type: 'turn.ended', agentId: 'main', turnId: 1, reason: 'completed', continuation: 'none' } as Event);
     session.promptWithSkills.mockImplementationOnce(async () => {
       emit({ type: 'turn.started', agentId: 'main', turnId: 2, origin: { kind: 'user' } } as Event);
     });
@@ -2340,7 +2378,7 @@ describe('KimiTUI message flow', () => {
     driver.appendTranscriptEntry({
       id: 'review-answer', kind: 'assistant', turnId: '2', renderMode: 'markdown', content: 'REVIEW-CONCLUSION',
     });
-    emit({ type: 'turn.ended', agentId: 'main', turnId: 2, reason: 'completed' } as Event);
+    emit({ type: 'turn.ended', agentId: 'main', turnId: 2, reason: 'completed', continuation: 'none' } as Event);
 
     const transcript = stripSgr(renderTranscript(driver));
     expect(transcript).toContain('PREVIOUS-CONCLUSION');
@@ -4065,7 +4103,7 @@ command = "vim"
     });
     expect(facts('call_write')?.settle?.kind).toBe('abandoned');
 
-    emit({ type: 'turn.ended', reason: 'completed' });
+    emit({ type: 'turn.ended', reason: 'completed', continuation: 'none' });
     expect(timeline.turn()).toMatchObject({ kind: 'ended', start: sent?.start });
   });
 
@@ -4082,7 +4120,7 @@ command = "vim"
       emit({ type: 'tool.call.started', turnId, toolCallId: `call_${turnId}`, name: 'Bash', args: { command: 'echo ok' } });
       emit({ type: 'tool.result', turnId, toolCallId: `call_${turnId}`, output: 'ok' });
       driver.appendTranscriptEntry({ id: `answer-${turnId}`, kind: 'assistant', turnId: String(turnId), renderMode: 'markdown', content: `answer ${turnId}` });
-      emit({ type: 'turn.ended', turnId, reason: 'completed' });
+      emit({ type: 'turn.ended', turnId, reason: 'completed', continuation: 'none' });
     }
 
     expect(driver.state.transcriptEntries.some((entry) => entry.content === 'question 1')).toBe(false);
@@ -4116,7 +4154,7 @@ command = "vim"
     };
     const streamReply = (text: string) => {
       emit({ type: 'assistant.delta', turnId, delta: text });
-      emit({ type: 'turn.ended', turnId, reason: 'completed' });
+      emit({ type: 'turn.ended', turnId, reason: 'completed', continuation: 'none' });
     };
     const normalTurn = (withSkill = false) => {
       turnId++;
@@ -4269,7 +4307,7 @@ command = "vim"
       });
     }
     emit({ type: 'assistant.delta', turnId: 1, delta: 'MAIN-ANSWER' });
-    emit({ type: 'turn.ended', turnId: 1, reason: 'completed' });
+    emit({ type: 'turn.ended', turnId: 1, reason: 'completed', continuation: 'none' });
 
     for (let index = 1; index <= 25; index++) {
       const label = String(index).padStart(2, '0');
@@ -4286,7 +4324,7 @@ command = "vim"
       });
       emit({ type: 'thinking.delta', turnId: notificationTurnId, delta: `reasoning ${label}` });
       emit({ type: 'assistant.delta', turnId: notificationTurnId, delta: `NOTIFICATION-ANSWER-${label}` });
-      emit({ type: 'turn.ended', turnId: notificationTurnId, reason: 'completed' });
+      emit({ type: 'turn.ended', turnId: notificationTurnId, reason: 'completed', continuation: 'none' });
     }
 
     const transcript = stripSgr(renderTranscript(driver));
@@ -4846,7 +4884,7 @@ command = "vim"
     await vi.waitFor(() => { expect(driver.state.queuedMessages).toHaveLength(1); });
     expect(driver.state.queuedMessages[0]?.text).toBe(input);
     driver.sessionEventHandler.handleEvent(
-      { type: 'turn.ended', agentId: 'main', turnId: 1, reason: 'completed' } as Event,
+      { type: 'turn.ended', agentId: 'main', turnId: 1, reason: 'completed', continuation: 'none' } as Event,
       (item) => { driver.sendQueuedMessage(session, item); },
     );
     await vi.waitFor(() => { expect(session.promptWithSkills).toHaveBeenCalledOnce(); });
@@ -5194,6 +5232,28 @@ command = "vim"
     expect(harness.deleteFile).toHaveBeenCalledTimes(1);
   });
 
+  it.each(['finished', 'pending'])('bounds a %s background model refresh during shutdown without keeping the process alive', async (state) => {
+    const { driver, harness } = await makeDriver();
+    const refresh = Promise.withResolvers<void>();
+    const tui = driver as unknown as { backgroundRefreshPromise: Promise<void>; stop(): Promise<void> };
+    tui.backgroundRefreshPromise = refresh.promise;
+    vi.spyOn(driver.state.terminal, 'drainInput').mockResolvedValue(undefined);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const stopped = tui.stop();
+      await vi.advanceTimersByTimeAsync(state === 'finished' ? 0 : 1499);
+      expect(harness.close).not.toHaveBeenCalled();
+      if (state === 'finished') refresh.resolve();
+      await vi.advanceTimersByTimeAsync(state === 'finished' ? 0 : 1);
+      expect(harness.close).toHaveBeenCalledOnce();
+      await stopped;
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      refresh.resolve();
+      vi.useRealTimers();
+    }
+  });
+
   it('stops transcript group timers during shutdown', async () => {
     const { driver } = await makeDriver();
     vi.useFakeTimers();
@@ -5271,7 +5331,7 @@ command = "vim"
     expect(session.steer).toHaveBeenCalledOnce();
     expect(harness.deleteFile).not.toHaveBeenCalled();
     driver.sessionEventHandler.handleEvent(
-      { type: 'turn.ended', agentId: 'main', turnId: 7, reason: 'completed' } as Event,
+      { type: 'turn.ended', agentId: 'main', turnId: 7, reason: 'completed', continuation: 'none' } as Event,
       () => {},
     );
     await vi.waitFor(() => {
@@ -5320,7 +5380,7 @@ command = "vim"
     expect(harness.deleteFile).not.toHaveBeenCalled();
 
     driver.sessionEventHandler.handleEvent(
-      { type: 'turn.ended', agentId: 'main', turnId: 1, reason: 'completed' } as Event,
+      { type: 'turn.ended', agentId: 'main', turnId: 1, reason: 'completed', continuation: 'none' } as Event,
       () => {},
     );
     await vi.waitFor(() => {
@@ -5528,7 +5588,7 @@ command = "vim"
     driver.state.editor.handleInput('\r');
     if (delivery === 'queued') {
       driver.sessionEventHandler.handleEvent(
-        { type: 'turn.ended', agentId: 'main', turnId: 1, reason: 'completed' } as Event,
+        { type: 'turn.ended', agentId: 'main', turnId: 1, reason: 'completed', continuation: 'none' } as Event,
         (item) => { driver.sendQueuedMessage(session, item); },
       );
     }
@@ -5546,32 +5606,100 @@ command = "vim"
     expect(stripSgr(renderTranscript(driver))).not.toContain('Old skill request cancelled');
   });
 
-  it('settles a prompt-hook block as an OSC error when no turn starts', async () => {
-    const { driver } = await makeDriver();
+  it('withdraws a hook-blocked prompt from the transcript and goes idle when its turn ends blocked', async () => {
+    const { driver, session } = await makeDriver();
     const statusWrites = vi.spyOn(driver.state.terminal, 'setProgramStatus').mockImplementation(() => {});
     const rootStatus = () => statusWrites.mock.calls
       .findLast(([status]) => status.id === undefined)?.[0];
 
-    driver.handleUserInput('block root');
-    expect(driver.state.appState.streamingPhase).toBe('waiting');
+    driver.handleUserInput('BLOCKED_PROMPT_TEXT');
+    await vi.waitFor(() => { expect(session.prompt).toHaveBeenCalledOnce(); });
+    const promptId = (session.prompt.mock.calls[0] as unknown as [unknown, { promptId: string }])[1].promptId;
+    expect(stripSgr(renderTranscript(driver))).toContain('BLOCKED_PROMPT_TEXT');
 
-    driver.sessionEventHandler.handleEvent(
-      {
-        type: 'prompt.completed',
-        agentId: 'main',
-        sessionId: 'ses-1',
-        promptId: 'prompt-blocked',
-        finishedAt: '2026-01-01T00:00:00.000Z',
-        reason: 'blocked',
-      } as Event,
-      () => {},
-    );
+    const handle = (event: Event) => driver.sessionEventHandler.handleEvent(event, () => {});
+    handle({ type: 'turn.started', agentId: 'main', sessionId: 'ses-1', turnId: 3, promptId, origin: { kind: 'user' } } as Event);
+    handle({
+      type: 'turn.ended',
+      agentId: 'main',
+      sessionId: 'ses-1',
+      turnId: 3,
+      reason: 'blocked',
+      error: { code: 'prompt.blocked', message: 'Policy gate: keep the logs.', name: 'Error2', retryable: false },
+      interruptReason: 'blocked',
+      continuation: 'none',
+      promptIds: [promptId],
+    } as Event);
+    handle({
+      type: 'prompt.completed',
+      agentId: 'main',
+      sessionId: 'ses-1',
+      promptId,
+      finishedAt: '2026-01-01T00:00:00.000Z',
+      reason: 'blocked',
+    } as Event);
 
     expect(driver.state.appState.streamingPhase).toBe('idle');
-    expect(rootStatus()).toMatchObject({
-      state: 'error',
-      message: 'Turn blocked by a prompt hook',
-    });
+    expect(driver.state.transcriptEntries.some((entry) => entry.kind === 'user')).toBe(false);
+    const transcript = stripSgr(renderTranscript(driver));
+    expect(transcript).not.toContain('BLOCKED_PROMPT_TEXT');
+    expect(transcript.match(/Turn stopped: prompt hook blocked the request\./g)).toHaveLength(1);
+    expect(rootStatus()).toMatchObject({ state: 'error', message: 'Policy gate: keep the logs.' });
+  });
+
+  it('withdraws a prompt whose hook gate failed, shows the hook error, and goes idle when its turn ends failed', async () => {
+    const { driver, session } = await makeDriver();
+    const statusWrites = vi.spyOn(driver.state.terminal, 'setProgramStatus').mockImplementation(() => {});
+    const rootStatus = () => statusWrites.mock.calls
+      .findLast(([status]) => status.id === undefined)?.[0];
+
+    driver.handleUserInput('GATE_FAILED_PROMPT_TEXT');
+    await vi.waitFor(() => { expect(session.prompt).toHaveBeenCalledOnce(); });
+    const promptId = (session.prompt.mock.calls[0] as unknown as [unknown, { promptId: string }])[1].promptId;
+
+    const handle = (event: Event) => driver.sessionEventHandler.handleEvent(event, () => {});
+    handle({ type: 'turn.started', agentId: 'main', sessionId: 'ses-1', turnId: 5, promptId, origin: { kind: 'user' } } as Event);
+    handle({
+      type: 'turn.ended',
+      agentId: 'main',
+      sessionId: 'ses-1',
+      turnId: 5,
+      reason: 'failed',
+      error: { code: 'internal', message: 'Prompt hook failed: gate exploded', name: 'Error2', retryable: false },
+      interruptReason: 'error',
+      continuation: 'none',
+      promptIds: [promptId],
+    } as Event);
+
+    expect(driver.state.appState.streamingPhase).toBe('idle');
+    expect(driver.state.transcriptEntries.some((entry) => entry.kind === 'user')).toBe(false);
+    const transcript = stripSgr(renderTranscript(driver));
+    expect(transcript).not.toContain('GATE_FAILED_PROMPT_TEXT');
+    expect(transcript.match(/Prompt hook failed: gate exploded/g)).toHaveLength(1);
+    expect(rootStatus()).toMatchObject({ state: 'error', message: 'Prompt hook failed: gate exploded' });
+  });
+
+  it('closes a blocked notification turn without a stop notice or touching the transcript', async () => {
+    const { driver } = await makeDriver();
+    driver.handleUserInput('REAL_PROMPT_TEXT');
+    const handle = (event: Event) => driver.sessionEventHandler.handleEvent(event, () => {});
+    handle({ type: 'turn.started', agentId: 'main', sessionId: 'ses-1', turnId: 4, origin: { kind: 'system_trigger', name: 'notification' } } as Event);
+    handle({
+      type: 'turn.ended',
+      agentId: 'main',
+      sessionId: 'ses-1',
+      turnId: 4,
+      reason: 'blocked',
+      error: { code: 'prompt.blocked', message: 'Policy gate: keep the logs.', name: 'Error2', retryable: false },
+      interruptReason: 'blocked',
+      continuation: 'none',
+      promptIds: [],
+    } as Event);
+
+    expect(driver.state.appState.streamingPhase).toBe('idle');
+    const transcript = stripSgr(renderTranscript(driver));
+    expect(transcript).toContain('REAL_PROMPT_TEXT');
+    expect(transcript).not.toContain('Turn stopped: prompt hook blocked the request.');
   });
 
   it('keeps a goal continuation active while a queued skill rejection settles', async () => {
@@ -5624,7 +5752,7 @@ command = "vim"
     expect(session.promptWithSkills).not.toHaveBeenCalled();
     driver.state.appState.isCompacting = false;
     driver.sessionEventHandler.handleEvent(
-      { type: 'turn.ended', agentId: 'main', turnId: 1, reason: 'completed' } as Event,
+      { type: 'turn.ended', agentId: 'main', turnId: 1, reason: 'completed', continuation: 'none' } as Event,
       (item) => { driver.sendQueuedMessage(session, item); },
     );
     await vi.waitFor(() => { expect(session.promptWithSkills).toHaveBeenCalledOnce(); });
@@ -5650,7 +5778,7 @@ command = "vim"
     driver.handleUserInput('/skill:review FIRST');
     driver.handleUserInput('QUEUED_TAIL');
     driver.sessionEventHandler.handleEvent(
-      { type: 'turn.ended', agentId: 'main', turnId: 1, reason: 'completed' } as Event,
+      { type: 'turn.ended', agentId: 'main', turnId: 1, reason: 'completed', continuation: 'none' } as Event,
       (item) => { driver.sendQueuedMessage(session, item); },
     );
     await vi.waitFor(() => { expect(promptWithSkills).toHaveBeenCalledOnce(); });
@@ -5660,7 +5788,7 @@ command = "vim"
     driver.state.editor.setText('NEXT');
     driver.state.editor.handleInput('\r');
     driver.sessionEventHandler.handleEvent(
-      { type: 'turn.ended', agentId: 'main', turnId: 2, reason: 'completed' } as Event,
+      { type: 'turn.ended', agentId: 'main', turnId: 2, reason: 'completed', continuation: 'none' } as Event,
       (item) => { driver.sendQueuedMessage(session, item); },
     );
     await vi.waitFor(() => { expect(session.prompt).toHaveBeenCalledTimes(2); });
@@ -5694,7 +5822,7 @@ command = "vim"
     driver.state.appState.inputMode = 'prompt';
     driver.state.editor.inputMode = 'prompt';
     driver.sessionEventHandler.handleEvent(
-      { type: 'turn.ended', agentId: 'main', turnId: 1, reason: 'completed' } as Event,
+      { type: 'turn.ended', agentId: 'main', turnId: 1, reason: 'completed', continuation: 'none' } as Event,
       (item) => { driver.sendQueuedMessage(session, item); },
     );
     await vi.waitFor(() => { expect(promptWithSkills).toHaveBeenCalledOnce(); });
@@ -5703,7 +5831,7 @@ command = "vim"
     driver.state.editor.setText('NEXT');
     driver.state.editor.handleInput('\r');
     driver.sessionEventHandler.handleEvent(
-      { type: 'turn.ended', agentId: 'main', turnId: 2, reason: 'completed' } as Event,
+      { type: 'turn.ended', agentId: 'main', turnId: 2, reason: 'completed', continuation: 'none' } as Event,
       (item) => { driver.sendQueuedMessage(session, item); },
     );
     await vi.waitFor(() => { expect(runShellCommand).toHaveBeenCalledOnce(); });
@@ -5771,7 +5899,7 @@ command = "vim"
 
     await vi.waitFor(() => { expect(session.promptWithSkills).toHaveBeenCalledOnce(); });
     driver.sessionEventHandler.handleEvent(
-      { type: 'turn.ended', agentId: 'main', turnId: 1, reason: 'completed' } as Event,
+      { type: 'turn.ended', agentId: 'main', turnId: 1, reason: 'completed', continuation: 'none' } as Event,
       (item) => { driver.sendQueuedMessage(session, item); },
     );
     await new Promise((resolve) => setImmediate(resolve));
@@ -5802,9 +5930,10 @@ command = "vim"
     driver.handleUserInput('accepted prefix');
     driver.handleUserInput(text);
     driver.handleUserInput('later');
+    let endedTurnId = 0;
     vi.mocked(session.steer).mockImplementation(async () => {
       driver.sessionEventHandler.handleEvent(
-        { type: 'turn.ended', agentId: 'main', turnId: 1, reason: 'completed' } as Event,
+        { type: 'turn.ended', agentId: 'main', turnId: ++endedTurnId, reason: 'completed', continuation: 'none' } as Event,
         () => {},
       );
     });
@@ -5839,9 +5968,10 @@ command = "vim"
     driver.handleUserInput('accepted prefix');
     driver.handleUserInput(input);
     driver.handleUserInput('later');
+    let endedTurnId = 0;
     vi.mocked(session.steer).mockImplementation(async () => {
       driver.sessionEventHandler.handleEvent(
-        { type: 'turn.ended', agentId: 'main', turnId: 1, reason: 'completed' } as Event,
+        { type: 'turn.ended', agentId: 'main', turnId: ++endedTurnId, reason: 'completed', continuation: 'none' } as Event,
         () => {},
       );
     });
@@ -5942,7 +6072,6 @@ command = "vim"
             createdAt: '2026-01-01T00:00:00.000Z',
             state: 'running',
             steered: true,
-            turnId: 1,
           });
         })),
       });
@@ -6009,7 +6138,7 @@ command = "vim"
       await new Promise((resolve) => setImmediate(resolve));
 
       driver.sessionEventHandler.handleEvent(
-        { type: 'turn.ended', agentId: 'main', sessionId: 'ses-1', turnId: 1, reason: 'cancelled' } as Event,
+        { type: 'turn.ended', agentId: 'main', sessionId: 'ses-1', turnId: 1, reason: 'cancelled', continuation: 'none' } as Event,
         () => {},
       );
       expect(await isFaded(driver, 'carry me forward')).toBe(true);
@@ -6228,7 +6357,7 @@ command = "vim"
       });
 
       driver.sessionEventHandler.handleEvent(
-        { type: 'turn.ended', agentId: 'main', sessionId: 'ses-1', turnId: 1, reason: 'completed' } as Event,
+        { type: 'turn.ended', agentId: 'main', sessionId: 'ses-1', turnId: 1, reason: 'completed', continuation: 'none' } as Event,
         () => {},
       );
       driver.state.appState.streamingPhase = 'waiting';
@@ -6335,7 +6464,7 @@ command = "vim"
       () => {},
     );
     driver.sessionEventHandler.handleEvent(
-      { type: 'turn.ended', agentId: 'main', turnId: 2, reason: 'completed' } as Event,
+      { type: 'turn.ended', agentId: 'main', turnId: 2, reason: 'completed', continuation: 'none' } as Event,
       (item) => { driver.sendQueuedMessage(session, item); },
     );
     await vi.waitFor(() => { expect(session.prompt).toHaveBeenCalledOnce(); });
@@ -6601,7 +6730,7 @@ command = "vim"
       sendQueued,
     );
     driver.sessionEventHandler.handleEvent(
-      { type: 'turn.ended', agentId: 'main', sessionId: 'ses-1', turnId: 1, reason: 'completed' } as Event,
+      { type: 'turn.ended', agentId: 'main', sessionId: 'ses-1', turnId: 1, reason: 'completed', continuation: 'none' } as Event,
       sendQueued,
     );
     expect(driver.streamingUI.hasHeldContinuation()).toBe(true);
@@ -6630,7 +6759,6 @@ command = "vim"
     expect(driver.state.queuedMessages.map((m) => m.text)).toEqual(['second']);
 
     const compacting = await makeDriver();
-    compacting.driver.state.appState.loopLifecycleEvents = true;
     compacting.driver.state.appState.streamingPhase = 'waiting';
     compacting.driver.state.appState.isCompacting = true;
     const compactingSend = vi.fn();
@@ -6701,7 +6829,7 @@ command = "vim"
 
     const sendQueued = (item: QueuedMessage) => { driver.sendQueuedMessage(session, item); };
     driver.sessionEventHandler.handleEvent(
-      { type: 'turn.ended', agentId: 'main', turnId: 1, reason: 'completed' } as Event,
+      { type: 'turn.ended', agentId: 'main', turnId: 1, reason: 'completed', continuation: 'none' } as Event,
       sendQueued,
     );
     await vi.waitFor(() => {
@@ -6749,7 +6877,7 @@ command = "vim"
     expect(stripSgr(renderTranscript(driver))).not.toContain('Takes effect from the next turn.');
 
     driver.sessionEventHandler.handleEvent(
-      { type: 'turn.ended', agentId: 'main', turnId: 2, reason: 'completed' } as Event,
+      { type: 'turn.ended', agentId: 'main', turnId: 2, reason: 'completed', continuation: 'none' } as Event,
       sendQueued,
     );
     await vi.waitFor(() => {
@@ -6798,7 +6926,7 @@ command = "vim"
       driver.sendQueuedMessage(session, item);
     };
     driver.sessionEventHandler.handleEvent(
-      { type: 'turn.ended', agentId: 'main', turnId: 1, reason: 'completed' } as Event,
+      { type: 'turn.ended', agentId: 'main', turnId: 1, reason: 'completed', continuation: 'none' } as Event,
       sendQueued,
     );
     await vi.waitFor(() => {
@@ -6844,6 +6972,7 @@ command = "vim"
             agentId: 'main',
             turnId: held.sent.length + 1,
             reason: 'completed',
+            continuation: 'none',
           } as Event,
           held.sendQueued,
         );
@@ -6907,7 +7036,7 @@ command = "vim"
       sendQueued,
     );
     driver.sessionEventHandler.handleEvent(
-      { type: 'turn.ended', agentId: 'main', turnId: 1, reason: 'completed' } as Event,
+      { type: 'turn.ended', agentId: 'main', turnId: 1, reason: 'completed', continuation: 'none' } as Event,
       sendQueued,
     );
 
@@ -6929,7 +7058,7 @@ command = "vim"
     const sendQueued = (item: QueuedMessage) => { driver.sendQueuedMessage(session, item); };
 
     driver.sessionEventHandler.handleEvent(
-      { type: 'turn.ended', agentId: 'main', turnId: 1, reason: 'completed' } as Event,
+      { type: 'turn.ended', agentId: 'main', turnId: 1, reason: 'completed', continuation: 'none' } as Event,
       sendQueued,
     );
     await vi.waitFor(() => {
@@ -6973,7 +7102,7 @@ command = "vim"
     driver.handleUserInput('after failed compaction');
 
     driver.sessionEventHandler.handleEvent(
-      { type: 'turn.ended', agentId: 'main', turnId: 1, reason: 'completed' } as Event,
+      { type: 'turn.ended', agentId: 'main', turnId: 1, reason: 'completed', continuation: 'none' } as Event,
       (item) => { driver.sendQueuedMessage(session, item); },
     );
 
@@ -7002,7 +7131,7 @@ command = "vim"
     driver.handleUserInput('after unable compaction');
 
     driver.sessionEventHandler.handleEvent(
-      { type: 'turn.ended', agentId: 'main', turnId: 1, reason: 'completed' } as Event,
+      { type: 'turn.ended', agentId: 'main', turnId: 1, reason: 'completed', continuation: 'none' } as Event,
       (item) => { driver.sendQueuedMessage(session, item); },
     );
 
@@ -7216,7 +7345,7 @@ command = "vim"
       sendQueued,
     );
     driver.sessionEventHandler.handleEvent(
-      { type: 'turn.ended', agentId: 'main', sessionId: 'ses-1', turnId: 1, reason: 'completed' } as Event,
+      { type: 'turn.ended', agentId: 'main', sessionId: 'ses-1', turnId: 1, reason: 'completed', continuation: 'none' } as Event,
       sendQueued,
     );
     expect(driver.streamingUI.hasHeldContinuation()).toBe(true);
@@ -7266,7 +7395,7 @@ command = "vim"
     const { driver, session } = await makeDriver();
     const sendQueued = (item: QueuedMessage) => { driver.sendQueuedMessage(session, item); };
     driver.sessionEventHandler.handleEvent(
-      { type: 'turn.ended', agentId: 'main', sessionId: 'ses-1', turnId: 41, reason: 'completed' } as Event,
+      { type: 'turn.ended', agentId: 'main', sessionId: 'ses-1', turnId: 41, reason: 'completed', continuation: 'none' } as Event,
       sendQueued,
     );
     expect(driver.state.appState.streamingPhase).toBe('idle');
@@ -7344,7 +7473,7 @@ command = "vim"
     ]);
 
     driver.sessionEventHandler.handleEvent(
-      { type: 'turn.ended', agentId: 'main', sessionId: 'ses-1', turnId: 7, reason: 'completed' } as Event,
+      { type: 'turn.ended', agentId: 'main', sessionId: 'ses-1', turnId: 7, reason: 'completed', continuation: 'none' } as Event,
       sendQueued,
     );
 
@@ -7506,7 +7635,7 @@ command = "vim"
       expect(setProgramStatus).not.toHaveBeenCalledWith({ state: 'clear', id: expect.any(String) });
 
       driver.sessionEventHandler.handleEvent(
-        { type: 'turn.ended', agentId: 'main', turnId: 1, reason: 'completed' } as Event,
+        { type: 'turn.ended', agentId: 'main', turnId: 1, reason: 'completed', continuation: 'none' } as Event,
         () => {},
       );
       expect(setProgramStatus).toHaveBeenCalledWith({ state: 'clear', id: expect.any(String) });
@@ -7602,7 +7731,7 @@ command = "vim"
       sendQueued,
     );
     driver.sessionEventHandler.handleEvent(
-      { type: 'turn.ended', agentId: 'main', sessionId: 'ses-1', turnId: 1, reason: 'completed' } as Event,
+      { type: 'turn.ended', agentId: 'main', sessionId: 'ses-1', turnId: 1, reason: 'completed', continuation: 'none' } as Event,
       sendQueued,
     );
     expect(driver.streamingUI.hasHeldContinuation()).toBe(true);
@@ -7664,7 +7793,6 @@ command = "vim"
       compact: vi.fn(async () => ({ promptId: 'p_compact', acceptedAs: 'queue' as const })),
     });
     const { driver } = await makeDriver(session);
-    driver.state.appState.loopLifecycleEvents = true;
     driver.state.appState.notifications = { ...driver.state.appState.notifications, enabled: true };
     driver.state.appState.streamingPhase = 'waiting';
     driver.streamingUI.setTurnId('1');
@@ -7787,7 +7915,7 @@ command = "vim"
       expect(setProgramStatus).not.toHaveBeenCalledWith({ state: 'clear', id: expect.any(String) });
 
       driver.sessionEventHandler.handleEvent(
-        { type: 'turn.ended', agentId: 'main', turnId: 1, reason: 'completed' } as Event,
+        { type: 'turn.ended', agentId: 'main', turnId: 1, reason: 'completed', continuation: 'none' } as Event,
         () => {},
       );
       expect(setProgramStatus).toHaveBeenCalledWith({ state: 'clear', id: expect.any(String) });
@@ -7828,7 +7956,7 @@ command = "vim"
         () => {},
       );
       driver.sessionEventHandler.handleEvent(
-        { type: 'turn.ended', agentId: 'main', turnId: 1, reason: 'completed' } as Event,
+        { type: 'turn.ended', agentId: 'main', turnId: 1, reason: 'completed', continuation: 'none' } as Event,
         () => {},
       );
       expect(setProgramStatus).not.toHaveBeenCalledWith({ state: 'clear', id: expect.any(String) });
@@ -7858,7 +7986,7 @@ command = "vim"
   ): Event {
     const base = { agentId: 'main', sessionId: 'ses-1', origin: 'loop', turnId: 1, toolCallId: 'call_wait' };
     if (type === 'tool.call.started') {
-      return { type, ...base, name: 'WaitFor', args: { timeout: 60 }, ...extra } as Event;
+      return { type, ...base, name: 'TaskOutput', args: { timeout: 60 }, ...extra } as Event;
     }
     if (type === 'tool.updated') {
       return {
@@ -8015,7 +8143,7 @@ command = "vim"
     steer.reject(new Error('session closed'));
     await (driver as unknown as { staging: { drain(): Promise<void> } }).staging.drain();
     driver.sessionEventHandler.handleEvent(
-      { type: 'turn.ended', agentId: 'main', turnId: 1, reason: 'completed' } as Event,
+      { type: 'turn.ended', agentId: 'main', turnId: 1, reason: 'completed', continuation: 'none' } as Event,
       () => {},
     );
     await (driver as unknown as { staging: { drain(): Promise<void> } }).staging.drain();
@@ -8069,7 +8197,7 @@ command = "vim"
     driver.state.queuedMessages.push({ text: 'later note', agentId: 'main' });
 
     driver.sessionEventHandler.handleEvent(
-      { type: 'turn.ended', agentId: 'main', turnId: 1, reason: 'completed' } as Event,
+      { type: 'turn.ended', agentId: 'main', turnId: 1, reason: 'completed', continuation: 'none' } as Event,
       () => {},
     );
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -8108,7 +8236,7 @@ command = "vim"
     driver.state.queuedMessages.push({ text: 'later note', agentId: 'main' });
 
     driver.sessionEventHandler.handleEvent(
-      { type: 'turn.ended', agentId: 'main', turnId: 1, reason: 'cancelled' } as Event,
+      { type: 'turn.ended', agentId: 'main', turnId: 1, reason: 'cancelled', continuation: 'none' } as Event,
       () => {},
     );
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -8134,7 +8262,7 @@ command = "vim"
     driver.handleUserInput(`describe ${attachment.placeholder}`);
 
     driver.sessionEventHandler.handleEvent(
-      { type: 'turn.ended', agentId: 'main', turnId: 1, reason: 'cancelled' } as Event,
+      { type: 'turn.ended', agentId: 'main', turnId: 1, reason: 'cancelled', continuation: 'none' } as Event,
       () => {},
     );
     expect(harness.deleteFile).not.toHaveBeenCalledWith('file-v1');
@@ -8218,7 +8346,7 @@ command = "vim"
       ]);
       expect(harness.deleteFile).not.toHaveBeenCalled();
       driver.sessionEventHandler.handleEvent(
-        { type: 'turn.ended', agentId: 'main', turnId: 7, reason: 'completed' } as Event,
+        { type: 'turn.ended', agentId: 'main', turnId: 7, reason: 'completed', continuation: 'none' } as Event,
         () => {},
       );
       await vi.waitFor(() => {
@@ -8315,7 +8443,7 @@ command = "vim"
       });
       expect(userEntries(driver)).toEqual([]);
       driver.sessionEventHandler.handleEvent(
-        { type: 'turn.ended', agentId: 'main', turnId: 1, reason: 'completed' } as Event,
+        { type: 'turn.ended', agentId: 'main', turnId: 1, reason: 'completed', continuation: 'none' } as Event,
         (item) => {
           driver.sendQueuedMessage(session, item);
         },
@@ -8852,6 +8980,7 @@ command = "vim"
         sessionId: 'ses-1',
         turnId: 0,
         reason: 'completed',
+        continuation: 'none',
       } as Event,
       (item) => {
         driver.sendQueuedMessage(session, item);
@@ -8877,6 +9006,7 @@ command = "vim"
         sessionId: 'ses-1',
         turnId: 0,
         reason: 'completed',
+        continuation: 'none',
       } as Event,
       (item) => {
         driver.sendQueuedMessage(session, item);
@@ -9162,6 +9292,7 @@ command = "vim"
           sessionId: 'ses-1',
           turnId: 0,
           reason: 'cancelled',
+          continuation: 'none',
           durationMs: 53847,
           traceId: '87ba9125dc01214ef86100ac03bd4fd9',
         } as Event,
@@ -9595,6 +9726,7 @@ max_context_size = 262144
           sessionId: 'ses-1',
           turnId: 1,
           reason: 'completed',
+          continuation: 'none',
         } as Event,
         sendQueued,
       );
@@ -9607,7 +9739,6 @@ max_context_size = 262144
       const main = { agentId: 'main', sessionId: 'ses-1' };
       const handoffQueued = vi.fn();
       driver.state.appState.streamingPhase = 'waiting';
-      driver.state.appState.loopLifecycleEvents = true;
       driver.state.appState.notifications = { enabled: true, condition: 'always' };
       driver.handleUserInput('first');
 
@@ -9668,7 +9799,6 @@ max_context_size = 262144
       expect(driver.state.terminalState.notificationKeys.has('turn-complete:5')).toBe(true);
 
       const raced = await makeDriver();
-      raced.driver.state.appState.loopLifecycleEvents = true;
       raced.driver.state.appState.streamingPhase = 'waiting';
       const racedSend = vi.fn();
       raced.driver.handleUserInput('requeue for compaction');
@@ -9688,7 +9818,6 @@ max_context_size = 262144
       expect(racedSend).toHaveBeenCalledWith(expect.objectContaining({ text: 'requeue for compaction' }));
 
       const stale = await makeDriver();
-      stale.driver.state.appState.loopLifecycleEvents = true;
       stale.driver.state.appState.streamingPhase = 'waiting';
       const staleSend = vi.fn();
       stale.driver.handleUserInput('new work');
@@ -9708,7 +9837,6 @@ max_context_size = 262144
       expect(stale.driver.state.appState.streamingPhase).toBe('waiting');
 
       const versioned = await makeDriver();
-      versioned.driver.state.appState.loopLifecycleEvents = true;
       versioned.driver.state.appState.streamingPhase = 'waiting';
       versioned.driver.sessionEventHandler.handleEvent(
         { ...main, type: 'turn.ended', turnId: 7, reason: 'completed', continuation: 'background' } as Event,
@@ -9728,7 +9856,6 @@ max_context_size = 262144
       expect(versioned.driver.state.appState.streamingPhase).toBe('idle');
 
       const switched = await makeDriver();
-      switched.driver.state.appState.loopLifecycleEvents = true;
       switched.driver.state.appState.streamingPhase = 'waiting';
       switched.driver.sessionEventHandler.handleEvent(
         { ...main, type: 'turn.ended', turnId: 7, reason: 'completed', continuation: 'none' } as Event,
@@ -9736,7 +9863,6 @@ max_context_size = 262144
       );
       expect(switched.driver.state.appState.streamingPhase).toBe('idle');
       (switched.driver as unknown as { resetSessionRuntime(): void }).resetSessionRuntime();
-      switched.driver.state.appState.loopLifecycleEvents = true;
       switched.driver.state.appState.streamingPhase = 'waiting';
       switched.driver.sessionEventHandler.handleEvent(
         { ...main, type: 'turn.ended', turnId: 1, reason: 'completed', continuation: 'none' } as Event,
@@ -9968,7 +10094,7 @@ max_context_size = 262144
 
     expect(session.steer).toHaveBeenCalledOnce();
     driver.sessionEventHandler.handleEvent(
-      { type: 'turn.ended', agentId: 'main', turnId: 1, reason: 'completed' } as Event,
+      { type: 'turn.ended', agentId: 'main', turnId: 1, reason: 'completed', continuation: 'none' } as Event,
       () => {},
     );
     await vi.waitFor(() => {
@@ -10443,7 +10569,7 @@ max_context_size = 262144
     emit({ type: 'turn.started', agentId: 'main', turnId: 1, origin: { kind: 'user' } } as Event);
     entry('assistant', 'working on it', '1');
     entry('assistant', 'FINAL-ANSWER', '1');
-    emit({ type: 'turn.ended', agentId: 'main', turnId: 1, reason: 'completed' } as Event);
+    emit({ type: 'turn.ended', agentId: 'main', turnId: 1, reason: 'completed', continuation: 'none' } as Event);
 
     expect(stripSgr(renderTranscript(driver))).toContain('FINAL-ANSWER');
 
@@ -10459,7 +10585,7 @@ max_context_size = 262144
     emit({ type: 'cron.fired', agentId: 'main', origin: cronOrigin, prompt: 'inspect the fleet' } as Event);
     entry('assistant', 'cron report part one', '2');
     entry('assistant', 'cron report final', '2');
-    emit({ type: 'turn.ended', agentId: 'main', turnId: 2, reason: 'completed' } as Event);
+    emit({ type: 'turn.ended', agentId: 'main', turnId: 2, reason: 'completed', continuation: 'none' } as Event);
 
     const transcript = stripSgr(renderTranscript(driver));
     expect(transcript).toContain('cron report final');
@@ -10496,7 +10622,7 @@ max_context_size = 262144
     emit({ type: 'cron.fired', agentId: 'main', origin: cronOrigin, prompt: 'inspect the fleet' } as Event);
     entry('assistant', 'cron report part one', '1');
     entry('assistant', 'cron report final', '1');
-    emit({ type: 'turn.ended', agentId: 'main', turnId: 1, reason: 'completed' } as Event);
+    emit({ type: 'turn.ended', agentId: 'main', turnId: 1, reason: 'completed', continuation: 'none' } as Event);
 
     const transcript = stripSgr(renderTranscript(driver));
     expect(transcript).toContain('FINAL-ANSWER');
@@ -10522,7 +10648,7 @@ max_context_size = 262144
     emit({ type: 'turn.started', agentId: 'main', turnId: 1, origin: { kind: 'user' } } as Event);
     entry('assistant', 'working on it', '1');
     entry('assistant', 'FINAL-ANSWER', '1');
-    emit({ type: 'turn.ended', agentId: 'main', turnId: 1, reason: 'completed' } as Event);
+    emit({ type: 'turn.ended', agentId: 'main', turnId: 1, reason: 'completed', continuation: 'none' } as Event);
 
     expect(stripSgr(renderTranscript(driver))).toContain('FINAL-ANSWER');
 
@@ -10548,7 +10674,7 @@ max_context_size = 262144
     emit({ type: 'turn.started', agentId: 'main', turnId: 2, origin: taskOrigin } as Event);
     entry('assistant', 'task report part one', '2');
     entry('assistant', 'task report final', '2');
-    emit({ type: 'turn.ended', agentId: 'main', turnId: 2, reason: 'completed' } as Event);
+    emit({ type: 'turn.ended', agentId: 'main', turnId: 2, reason: 'completed', continuation: 'none' } as Event);
 
     const transcript = stripSgr(renderTranscript(driver));
     expect(transcript).toContain('task report final');
@@ -10574,7 +10700,7 @@ max_context_size = 262144
     emit({ type: 'turn.started', agentId: 'main', turnId: 1, origin: { kind: 'user' } } as Event);
     entry('assistant', 'working on it', '1');
     entry('assistant', 'FINAL-ANSWER', '1');
-    emit({ type: 'turn.ended', agentId: 'main', turnId: 1, reason: 'completed' } as Event);
+    emit({ type: 'turn.ended', agentId: 'main', turnId: 1, reason: 'completed', continuation: 'none' } as Event);
 
     expect(stripSgr(renderTranscript(driver))).toContain('FINAL-ANSWER');
 
@@ -10631,7 +10757,7 @@ max_context_size = 262144
     emit({ type: 'turn.started', agentId: 'main', turnId: 2, origin: taskOrigin } as Event);
     entry('assistant', 'agent report part one', '2');
     entry('assistant', 'agent report final', '2');
-    emit({ type: 'turn.ended', agentId: 'main', turnId: 2, reason: 'completed' } as Event);
+    emit({ type: 'turn.ended', agentId: 'main', turnId: 2, reason: 'completed', continuation: 'none' } as Event);
 
     const transcript = stripSgr(renderTranscript(driver));
     expect(transcript).toContain('agent report final');
@@ -10681,20 +10807,20 @@ max_context_size = 262144
     emit({ type: 'turn.started', agentId: 'main', turnId: 1, origin: { kind: 'user' } } as Event);
     entry('assistant', 'working', '1');
     entry('assistant', 'USER-FINAL', '1');
-    emit({ type: 'turn.ended', agentId: 'main', turnId: 1, reason: 'completed' } as Event);
+    emit({ type: 'turn.ended', agentId: 'main', turnId: 1, reason: 'completed', continuation: 'none' } as Event);
 
     terminate('task-1');
     emit({ type: 'turn.started', agentId: 'main', turnId: 2, origin: taskOrigin('task-1') } as Event);
     entry('assistant', 'report one intro', '2');
     terminate('task-2');
     entry('assistant', 'REPORT-ONE-FINAL', '2');
-    emit({ type: 'turn.ended', agentId: 'main', turnId: 2, reason: 'completed' } as Event);
+    emit({ type: 'turn.ended', agentId: 'main', turnId: 2, reason: 'completed', continuation: 'none' } as Event);
 
     emit({ type: 'turn.started', agentId: 'main', turnId: 3, origin: taskOrigin('task-2') } as Event);
     entry('assistant', 'report two intro', '3');
     entry('assistant', 'report two middle', '3');
     entry('assistant', 'REPORT-TWO-FINAL', '3');
-    emit({ type: 'turn.ended', agentId: 'main', turnId: 3, reason: 'completed' } as Event);
+    emit({ type: 'turn.ended', agentId: 'main', turnId: 3, reason: 'completed', continuation: 'none' } as Event);
 
     const transcript = stripSgr(renderTranscript(driver));
     expect(transcript).toContain('REPORT-ONE-FINAL');
@@ -10720,7 +10846,7 @@ max_context_size = 262144
     emit({ type: 'turn.started', agentId: 'main', turnId: 1, origin: { kind: 'user' } } as Event);
     entry('assistant', 'working on it', '1');
     entry('assistant', 'FINAL-ANSWER', '1');
-    emit({ type: 'turn.ended', agentId: 'main', turnId: 1, reason: 'completed' } as Event);
+    emit({ type: 'turn.ended', agentId: 'main', turnId: 1, reason: 'completed', continuation: 'none' } as Event);
 
     expect(stripSgr(renderTranscript(driver))).toContain('FINAL-ANSWER');
 
@@ -10750,7 +10876,7 @@ max_context_size = 262144
       origin: { kind: 'task', taskId: 'task-lost', status: 'timed_out', notificationId: 'ntf-lost' },
     } as Event);
     entry('assistant', 'timeout report final', '2');
-    emit({ type: 'turn.ended', agentId: 'main', turnId: 2, reason: 'completed' } as Event);
+    emit({ type: 'turn.ended', agentId: 'main', turnId: 2, reason: 'completed', continuation: 'none' } as Event);
 
     const transcript = stripSgr(renderTranscript(driver));
     expect(transcript).toContain('timeout report final');
@@ -10861,7 +10987,7 @@ max_context_size = 262144
         retryStep(emit, 1, 'step-1');
         emit({ type: 'assistant.delta', delta: 'Final answer after the retry.' });
         emit({ type: 'turn.step.completed', step: 1, stepId: 'step-1' });
-        emit({ type: 'turn.ended', reason: 'completed' });
+        emit({ type: 'turn.ended', reason: 'completed', continuation: 'none' });
 
         expect(transcript()).toContain('Final answer after the retry.');
         expect(transcript()).not.toContain('Draft answer');
@@ -10890,7 +11016,7 @@ max_context_size = 262144
         retryStep(emit, 1, 'step-1');
         emit({ type: 'assistant.delta', delta: 'Nothing to write after all.' });
         emit({ type: 'turn.step.completed', step: 1, stepId: 'step-1' });
-        emit({ type: 'turn.ended', reason: 'completed' });
+        emit({ type: 'turn.ended', reason: 'completed', continuation: 'none' });
 
         expect(transcript()).toContain('Nothing to write after all.');
         expect(transcript()).not.toContain('Writing the notes.');
@@ -10917,7 +11043,7 @@ max_context_size = 262144
         retryStep(emit, 1, 'step-1');
         emit({ type: 'assistant.delta', delta: 'No files needed.' });
         emit({ type: 'turn.step.completed', step: 1, stepId: 'step-1' });
-        emit({ type: 'turn.ended', reason: 'completed' });
+        emit({ type: 'turn.ended', reason: 'completed', continuation: 'none' });
 
         expect(transcript()).toContain('No files needed.');
         expect(transcript()).not.toContain('first.txt');
@@ -10948,7 +11074,7 @@ max_context_size = 262144
         retryStep(emit, 2, 'step-2');
         emit({ type: 'assistant.delta', delta: 'It says hello.' });
         emit({ type: 'turn.step.completed', step: 2, stepId: 'step-2' });
-        emit({ type: 'turn.ended', reason: 'completed' });
+        emit({ type: 'turn.ended', reason: 'completed', continuation: 'none' });
 
         expect(transcript()).toContain('Checking the file.');
         expect(transcript()).toContain('It says hello.');
@@ -11005,6 +11131,7 @@ max_context_size = 262144
           sessionId: 'ses-1',
           turnId: 1,
           reason: 'completed',
+          continuation: 'none',
         } as Event,
         sendQueued,
       );
@@ -11272,7 +11399,6 @@ max_context_size = 262144
       ),
     });
     const { driver } = await makeDriver(session);
-    driver.state.appState.loopLifecycleEvents = true;
 
     driver.handleUserInput('/init');
 
@@ -11301,7 +11427,6 @@ max_context_size = 262144
       ),
     });
     const { driver } = await makeDriver(session);
-    driver.state.appState.loopLifecycleEvents = true;
 
     driver.handleUserInput('/init');
     await vi.waitFor(() => {
@@ -11443,7 +11568,7 @@ max_context_size = 262144
     } as Event, () => {});
     driver.sessionEventHandler.handleEvent({
       type: 'turn.ended', sessionId: session.id, agentId: 'agent-btw',
-      turnId: 1, reason: 'completed',
+      turnId: 1, reason: 'completed', continuation: 'none',
     } as Event, () => {});
     await vi.waitFor(() => {
       expect(harness.deleteFile).toHaveBeenCalledExactlyOnceWith('file-btw-image');
@@ -11502,7 +11627,7 @@ max_context_size = 262144
         driver.btwPanelController.closeOrCancel();
         driver.sessionEventHandler.handleEvent({
           type: 'turn.ended', sessionId: session.id, agentId: 'agent-btw',
-          turnId: 1, reason: 'cancelled',
+          turnId: 1, reason: 'cancelled', continuation: 'none',
         } as Event, () => {});
         await vi.advanceTimersByTimeAsync(0);
         expect(harness.deleteFile).toHaveBeenCalledExactlyOnceWith('file-btw-video');
@@ -11812,6 +11937,7 @@ max_context_size = 262144
         sessionId: 'ses-1',
         turnId: 0,
         reason: 'completed',
+        continuation: 'none',
       } as Event,
       () => {},
     );
@@ -11868,6 +11994,7 @@ max_context_size = 262144
         sessionId: 'ses-1',
         turnId: 0,
         reason: 'completed',
+        continuation: 'none',
       } as Event,
       () => {},
     );
@@ -11985,6 +12112,7 @@ max_context_size = 262144
         sessionId: 'ses-1',
         turnId: 0,
         reason: 'completed',
+        continuation: 'none',
       } as Event,
       () => {},
     );
@@ -12129,6 +12257,7 @@ max_context_size = 262144
         sessionId: 'ses-1',
         turnId: 0,
         reason: 'cancelled',
+        continuation: 'none',
       } as Event,
       () => {},
     );
@@ -12172,6 +12301,7 @@ max_context_size = 262144
         sessionId: 'ses-1',
         turnId: 0,
         reason: 'completed',
+        continuation: 'none',
       } as Event,
       () => {},
     );
@@ -12201,6 +12331,7 @@ max_context_size = 262144
         sessionId: 'ses-1',
         turnId: 0,
         reason: 'completed',
+        continuation: 'none',
       } as Event,
       () => {},
     );
@@ -12228,6 +12359,7 @@ max_context_size = 262144
         sessionId: 'ses-1',
         turnId: 0,
         reason: 'completed',
+        continuation: 'none',
       } as Event,
       () => {},
     );
@@ -12282,6 +12414,7 @@ max_context_size = 262144
         sessionId: 'ses-1',
         turnId: 0,
         reason: 'completed',
+        continuation: 'none',
       } as Event,
       () => {},
     );
@@ -13316,6 +13449,7 @@ max_context_size = 262144
         sessionId: 'ses-1',
         turnId: 2,
         reason: 'completed',
+        continuation: 'none',
       } as Event,
       sendQueued,
     );
@@ -14060,7 +14194,7 @@ max_context_size = 262144
       expect(getStatus).toHaveBeenCalledTimes(previousStatusCalls + 1);
       const output = stripSgr(driver.state.transcriptContainer.render(120).join('\n'));
       expect(output).toContain(' Status ');
-      expect(output).toContain('>_ Kimi Code');
+      expect(output).toContain('>_ slim-kimi');
       expect(output).toContain('Model');
       expect(output).toContain('thinking high');
       expect(output).toContain('Permissions  Never Ask');
@@ -14893,8 +15027,8 @@ max_context_size = 262144
     });
     const picker = driver.state.editorContainer.children[0];
     const pickerOutput = stripSgr((picker as TabbedModelSelectorComponent).render(120).join('\n'));
-    expect(pickerOutput).toMatch(/Kimi K2\s+Kimi Code ← current/);
-    expect(pickerOutput).toMatch(/❯ Kimi Turbo\s+Kimi Code/);
+    expect(pickerOutput).toMatch(/Kimi K2\s+slim-kimi ← current/);
+    expect(pickerOutput).toMatch(/❯ Kimi Turbo\s+slim-kimi/);
     (picker as TabbedModelSelectorComponent).handleInput('t');
     (picker as TabbedModelSelectorComponent).handleInput('u');
     const filteredOutput = stripSgr((picker as TabbedModelSelectorComponent).render(120).join('\n'));
@@ -15890,6 +16024,7 @@ max_context_size = 262144
         sessionId: 'ses-1',
         turnId: 1,
         reason: 'completed',
+        continuation: 'none',
       } as Event,
       sendQueued,
     );
@@ -16060,7 +16195,7 @@ describe('auto session title', () => {
       () => {},
     );
     driver.sessionEventHandler.handleEvent(
-      { type: 'turn.ended', agentId: 'main', turnId: 1, reason: 'cancelled' } as Event,
+      { type: 'turn.ended', agentId: 'main', turnId: 1, reason: 'cancelled', continuation: 'none' } as Event,
       () => {},
     );
     await flushAsync();
@@ -16384,6 +16519,7 @@ describe('transcript step and assistant folding', () => {
         sessionId: 'ses-1',
         turnId: 1,
         reason: 'completed',
+        continuation: 'none',
       } as Event,
       vi.fn(),
     );
@@ -16513,6 +16649,7 @@ describe('transcript step and assistant folding', () => {
         sessionId: 'ses-1',
         turnId: 1,
         reason: 'completed',
+        continuation: 'none',
       } as Event,
       vi.fn(),
     );
@@ -16741,6 +16878,7 @@ describe('activity bar Ctrl+B hint', () => {
           sessionId: 'ses-1',
           turnId: 1,
           reason: 'completed',
+          continuation: 'none',
         } as Event,
         vi.fn(),
       );
@@ -17114,6 +17252,7 @@ describe('activity bar Ctrl+B hint', () => {
         sessionId: 'ses-1',
         turnId: 1,
         reason: 'cancelled',
+        continuation: 'none',
       });
       expect(hintCounts(driver)).toEqual({ transcript: 0, activity: 0 });
     } finally {
@@ -17253,6 +17392,7 @@ describe('activity bar Ctrl+B hint', () => {
           sessionId: 'ses-1',
           turnId: 1,
           reason: 'completed',
+          continuation: 'none',
         } as Event,
         vi.fn(),
       );
@@ -17562,7 +17702,7 @@ describe('activity bar', () => {
       vi.advanceTimersByTime(8_000);
       expect(activity()).toContain('Working for 28s');
 
-      emit({ type: 'turn.ended', reason: 'completed', durationMs: 27_000 });
+      emit({ type: 'turn.ended', reason: 'completed', continuation: 'none', durationMs: 27_000 });
       expect(activityRows()).toEqual(['', 'Worked for 28s · done 4:32 AM']);
     });
   });
@@ -17577,7 +17717,7 @@ describe('activity bar', () => {
         emit({ type: 'assistant.delta', delta: 'Partly' });
         vi.advanceTimersByTime(5_000);
 
-        emit({ type: 'turn.ended', reason });
+        emit({ type: 'turn.ended', reason, continuation: 'none' });
 
         expect(activityRows()).toEqual(['']);
       });
@@ -17629,7 +17769,7 @@ describe('activity bar', () => {
       vi.advanceTimersByTime(3_000);
       expect(activity()).toContain('Working for 15s');
 
-      emit({ type: 'turn.ended', reason: 'completed' });
+      emit({ type: 'turn.ended', reason: 'completed', continuation: 'none' });
       expect(activityRows()).toEqual(['', 'Worked for 15s · done 4:31 AM']);
     });
   });
@@ -17641,7 +17781,7 @@ describe('activity bar', () => {
       emit({ type: 'turn.started', origin: { kind: 'user' } });
       emit({ type: 'thinking.delta', delta: 'Plan the change.' });
       const working = activityRows().length;
-      emit({ type: 'turn.ended', reason: 'completed' });
+      emit({ type: 'turn.ended', reason: 'completed', continuation: 'none' });
       expect(activityRows()).toHaveLength(working);
     });
   });
@@ -17653,7 +17793,7 @@ describe('activity bar', () => {
       driver.handleUserInput('hello');
       emit({ type: 'turn.started', origin: { kind: 'user' } });
       vi.advanceTimersByTime(3_000);
-      emit({ type: 'turn.ended', reason: 'completed' });
+      emit({ type: 'turn.ended', reason: 'completed', continuation: 'none' });
       expect(activityRows()).toEqual(['', 'Worked for 3s · done 4:31 AM']);
 
       checkUserErrors(driver);
@@ -17676,7 +17816,7 @@ describe('activity bar', () => {
         driver.handleUserInput('hello');
         emit({ type: 'turn.started', origin: { kind: 'user' } });
         vi.advanceTimersByTime(3_000);
-        emit({ type: 'turn.ended', reason: 'completed' });
+        emit({ type: 'turn.ended', reason: 'completed', continuation: 'none' });
         expect(activityRows()).toEqual(['', 'Worked for 3s · done 4:31 AM']);
 
         await (driver as unknown as { showSessionPicker(): Promise<void> }).showSessionPicker();
@@ -17695,7 +17835,8 @@ describe('activity bar', () => {
 
 describe('KimiTUI session rating survey', () => {
   beforeEach(() => {
-    vi.stubEnv('KIMI_DISABLE_TELEMETRY', undefined);
+    // Only exercise the upstream survey UI against the test harness's in-memory spies.
+    vi.spyOn(telemetry, 'isTelemetryDisabledByEnv').mockReturnValue(false);
   });
 
   it.each(['startup', 'switch', 'reload'] as const)(
@@ -18024,7 +18165,7 @@ describe('KimiTUI session rating survey', () => {
       vi.advanceTimersByTime(600_000);
       for (let turn = 1; turn <= 5; turn++) {
         emit({ type: 'turn.started', agentId: 'main', turnId: turn, origin: cronOrigin } as Event);
-        emit({ type: 'turn.ended', agentId: 'main', turnId: turn, reason: 'completed' } as Event);
+        emit({ type: 'turn.ended', agentId: 'main', turnId: turn, reason: 'completed', continuation: 'none' } as Event);
       }
       await vi.advanceTimersByTimeAsync(2_000);
       expect(driver.state.surveyContainer.children).toHaveLength(0);
@@ -18073,7 +18214,7 @@ describe('KimiTUI session rating survey', () => {
             trigger: 'model-tool',
           },
         } as Event);
-        emit({ type: 'turn.ended', agentId: 'main', turnId: turn, reason: 'completed' } as Event);
+        emit({ type: 'turn.ended', agentId: 'main', turnId: turn, reason: 'completed', continuation: 'none' } as Event);
       }
       await vi.advanceTimersByTimeAsync(2_000);
       expect(driver.state.surveyContainer.children).toHaveLength(0);
@@ -18090,7 +18231,7 @@ describe('KimiTUI session rating survey', () => {
             trigger: 'user-slash',
           },
         } as Event);
-        emit({ type: 'turn.ended', agentId: 'main', turnId: turn, reason: 'completed' } as Event);
+        emit({ type: 'turn.ended', agentId: 'main', turnId: turn, reason: 'completed', continuation: 'none' } as Event);
       }
       for (let turn = 9; turn <= 10; turn++) {
         emit({
@@ -18105,7 +18246,7 @@ describe('KimiTUI session rating survey', () => {
             trigger: 'user-slash',
           },
         } as Event);
-        emit({ type: 'turn.ended', agentId: 'main', turnId: turn, reason: 'completed' } as Event);
+        emit({ type: 'turn.ended', agentId: 'main', turnId: turn, reason: 'completed', continuation: 'none' } as Event);
       }
       await vi.advanceTimersByTimeAsync(2_000);
       expect(driver.state.surveyContainer.children).not.toHaveLength(0);
@@ -18745,7 +18886,7 @@ describe('restoring how a turn ended after resume', () => {
         message: error?.message,
       } as Event);
     }
-    events.push({ ...base, type: 'turn.ended', reason, ...(error === undefined ? {} : { error }) } as Event);
+    events.push({ ...base, type: 'turn.ended', reason, continuation: 'none', ...(error === undefined ? {} : { error }) } as Event);
     if (error !== undefined) events.push({ ...base, type: 'error', ...error } as Event);
     return events;
   }
@@ -18827,7 +18968,7 @@ describe('restoring how a turn ended after resume', () => {
       'a turn the provider safety policy stopped',
       { reason: 'failed', error: filtered },
       [
-        'Turn stopped: provider safety policy blocked the response.',
+        'Turn stopped: upstream provider filtered the response.',
         expect.stringMatching(/^Error: \[provider\.filtered\] /),
         hint,
       ],

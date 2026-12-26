@@ -1,10 +1,16 @@
 # slim-kimi
 
-[简体中文](README.zh-CN.md) · 2.10.2-slim.4 · MIT
+[简体中文](README.zh-CN.md) · 2.11.0-slim.1 · MIT
 
 A trimmed, standalone terminal coding agent compiled directly from Moonshot AI's MIT-licensed `kimi-code` TypeScript monorepo (`apps/kimi-code`, `@moonshot-ai/agent-core-v2`, `@moonshot-ai/core`, `@moonshot-ai/acp-server`, and supporting packages) into a self-contained Node.js 24 Single Executable Application (SEA).
 
 Zero telemetry (`@moonshot-ai/kimi-telemetry` neutralized to no-ops; no OTLP/Sentry/analytics), no vendor OAuth sign-in wall when using a direct API key or custom endpoint, no automatic update checks, and no commercial content-policy refusal boilerplate. Mechanical workspace safety (workspace containment, secret redaction, permission modes, CRLF/BOM handling, and process-tree cleanup) is preserved.
+
+## Changes in 2.11.0-slim.1
+
+- `TaskOutput` can wait for background work and return only new output. `TaskList` shows durations and task details. Existing sessions that used `WaitFor` can still call it.
+- MCP follows every tool-list page. Plugins can be installed from GitLab, custom Git hosts and monorepo subdirectories. ACP reports session switches and compaction results.
+- Fixed token accounting for cached requests, missing provider error details and delayed terminal reports leaking into the editor. The three direct API modes, session headers, large defaults and Windows scrolling behavior are preserved.
 
 ## Changes in 2.10.2-slim.4
 
@@ -66,13 +72,13 @@ slim-kimi acp
 - `-c, --continue` / `-S, --session [id]`: Resume previous or specific session.
 - `--plan` / `--agent` / `--agent-file` / `--add-dir` / `--skills-dir`: Plan mode, custom agent profiles, additional workspace directories, and explicit skill directories.
 - `export` / `fork` / `provider` / `session` / `acp` / `doctor` / `migrate` / `import-sessions`: Session management, provider catalog/registry management, ACP JSON-RPC server over stdio, config validation, and migration subcommands.
-- `-V, --version`: Print `slim-kimi 2.10.2-slim.4`.
+- `-V, --version`: Print `slim-kimi 2.11.0-slim.1`.
 
 ## Agent tools, teamwork & extensibility
 
 - **Core & workspace tools**: `Read`, `ReadMediaFile`, `Write`, `Edit`, `Bash`, `Glob`, `Grep`, `FetchURL`, `WebSearch` (when search endpoint is configured), `TodoList`, `AskUserQuestion`, `NotifyUser`, `ExitPlanMode`, `Skill`, `select_tools`.
 - **Multi-agent / Teamwork**:
-  - `Agent` subagent spawning (`coder`, `explore`, `plan`, custom `.agents/` / `~/.kimi-code/agents/*.md`, background execution, `resume`, `TaskList`, `TaskOutput`, `TaskStop`, `WaitFor`).
+  - `Agent` subagent spawning (`coder`, `explore`, `plan`, custom `.agents/` / `~/.kimi-code/agents/*.md`, background execution, `resume`, `TaskList`, `TaskOutput`, `TaskStop`).
   - `AgentSwarm` parallel multi-agent execution (toggled via `/swarm on` or `/swarm <task>`).
   - `TowerExec` worktree-isolated multi-agent orchestration (enable via `/lab` -> Tower mode, `[experimental.cli] tower = true`, or `KIMI_CODE_EXPERIMENTAL_TOWER=1`, controlled via `/tower`).
 - **Autonomous goals & schedules**: `CreateGoal`, `GetGoal`, `SetGoalBudget`, `UpdateGoal` (`/goal`), `CronCreate`, `CronList`, `CronDelete`.

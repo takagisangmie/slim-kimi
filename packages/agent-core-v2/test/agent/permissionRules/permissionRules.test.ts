@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { IManagedPolicyService } from '#/app/managedPolicy/managedPolicy';
 import { SyncDescriptor } from '#/_base/di/descriptors';
@@ -152,6 +152,24 @@ async function readRecords(): Promise<WireRecord[]> {
 }
 
 describe('AgentPermissionRulesService (wire-backed)', () => {
+  it('applies --permission deny before approval history without persisting CLI policy', async () => {
+    const policy = new UserConfiguredDenyPermissionPolicyService(svc);
+    const evaluate = (name: string) => policy.evaluate({ toolCall: { name }, execution: {} } as never);
+    try {
+      vi.stubEnv('KIMI_PERMISSION_DENY', '1');
+      project.rules = [{ decision: 'allow', scope: 'project', pattern: 'Write' }];
+      for (const name of ['Write', 'Edit', 'Bash', 'Agent', 'FetchURL', 'CronCreate']) {
+        expect(evaluate(name)).toMatchObject({ kind: 'deny', message: expect.stringContaining('--permission deny') });
+      }
+      expect(evaluate('Read')).toBeUndefined();
+      expect(await readRecords()).toEqual([]);
+      vi.stubEnv('KIMI_PERMISSION_DENY', undefined);
+      expect(evaluate('Write')).toBeUndefined();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('loads startup deny rules and awaits durable writeback without copying it into state', async () => {
     const configRule = { decision: 'deny', scope: 'user', pattern: 'Bash' } as const;
     const projectRule: PermissionRule = { decision: 'allow', scope: 'project', pattern: 'Read(**)' };

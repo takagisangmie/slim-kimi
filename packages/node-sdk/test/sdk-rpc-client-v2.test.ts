@@ -136,14 +136,6 @@ function stubProcessPlatform(platform: NodeJS.Platform): () => void {
   };
 }
 
-// Project discovery walks up to .git. Keep fixtures independent of the checkout
-// even when TMP is a directory inside it.
-async function makeProjectRoot(prefix: string): Promise<string> {
-  const path = await mkdtemp(prefix);
-  await mkdir(join(path, '.git'));
-  return path;
-}
-
 async function makeHarness(): Promise<{ harness: KimiHarness; homeDir: string }> {
   const homeDir = await mkdtemp(join(tmpdir(), 'kimi-sdk-v2-'));
   tempDirs.push(homeDir);
@@ -823,7 +815,7 @@ describe('SDKRpcClientV2 (agent-core-v2 wiring)', () => {
   });
 
   it('keeps a remote session launched in a worktree open when the local.toml of its own directory is broken on reload', async () => {
-    const remoteDir = await realpath(await makeProjectRoot(join(tmpdir(), 'kimi-sdk-reload-remote-')));
+    const remoteDir = await realpath(await mkdtemp(join(tmpdir(), 'kimi-sdk-reload-remote-')));
     tempDirs.push(remoteDir);
     const { worktree } = await gitWorktreeLayout();
     const { harness, client } = await makeEnvironmentHarness({ defaultCwd: remoteDir });
@@ -843,8 +835,8 @@ describe('SDKRpcClientV2 (agent-core-v2 wiring)', () => {
   });
 
   it('keeps launch-directory project agents out of remote sessions, which read only user agents', async () => {
-    const workDir = await makeProjectRoot(join(tmpdir(), 'kimi-sdk-profiles-local-'));
-    const remoteDir = await makeProjectRoot(join(tmpdir(), 'kimi-sdk-profiles-remote-'));
+    const workDir = await mkdtemp(join(tmpdir(), 'kimi-sdk-profiles-local-'));
+    const remoteDir = await mkdtemp(join(tmpdir(), 'kimi-sdk-profiles-remote-'));
     tempDirs.push(workDir, remoteDir);
     const agentMd = (name: string): string => `---\nname: ${name}\ndescription: ${name} agent\n---\n\nYou are ${name}.\n`;
     await mkdir(join(workDir, '.kimi-code', 'agents'), { recursive: true });
@@ -1290,7 +1282,6 @@ describe('SDKRpcClientV2 (agent-core-v2 wiring)', () => {
       });
 
       const promptWithSkills = vi.spyOn(main.accessor.get(IAgentSkillService), 'promptWithSkills').mockResolvedValue({
-        turn_id: 3,
         prompt_id: 'prompt-skill',
         created_at: '2026-01-01T00:00:00.000Z',
         state: 'running',
@@ -1303,7 +1294,6 @@ describe('SDKRpcClientV2 (agent-core-v2 wiring)', () => {
         steerIfActive: true,
         promptId: 'prompt-client-skill',
       })).resolves.toEqual({
-        turnId: 3,
         promptId: 'prompt-skill',
         createdAt: '2026-01-01T00:00:00.000Z',
         state: 'running',
@@ -1314,7 +1304,7 @@ describe('SDKRpcClientV2 (agent-core-v2 wiring)', () => {
       }));
       expect(promptWithSkills).toHaveBeenCalledWith(expect.objectContaining({
         promptId: 'prompt-client-skill',
-      }));
+      }), expect.objectContaining({ signal: expect.any(AbortSignal) }));
     } finally {
       await client.close();
     }
@@ -1359,7 +1349,9 @@ describe('SDKRpcClientV2 (agent-core-v2 wiring)', () => {
       }> = [
         {
           name: 'prompt',
-          rejectWith: (error) => submitSpy.mockRejectedValueOnce(error),
+          rejectWith: (error) => submitSpy.mockImplementationOnce(() => {
+            throw error;
+          }),
           call: () =>
             client.prompt({ sessionId: 'ses_lock', input: [{ type: 'text', text: 'hi' }] }),
         },
@@ -2353,7 +2345,7 @@ key = "${titleOAuthRef.key}"
 
   it('serves listWorkspaceSkills through the engineAccessor escape hatch', async () => {
     const { harness, homeDir } = await makeHarness();
-    const workDir = await makeProjectRoot(join(tmpdir(), 'kimi-sdk-v2-work-'));
+    const workDir = await mkdtemp(join(tmpdir(), 'kimi-sdk-v2-work-'));
     tempDirs.push(workDir);
     await writeSkill(join(homeDir, 'skills', 'demo-user-skill'), 'demo-user-skill');
     await writeSkill(join(workDir, '.kimi-code', 'skills', 'demo-project-skill'), 'demo-project-skill');
@@ -2376,7 +2368,7 @@ key = "${titleOAuthRef.key}"
   describe('workspace additional directory discovery', () => {
     it('loads legacy project directories without a session and releases the workspace lease', async () => {
       const { harness } = await makeHarness();
-      const workDir = await makeProjectRoot(join(tmpdir(), 'kimi-sdk-v2-work-'));
+      const workDir = await mkdtemp(join(tmpdir(), 'kimi-sdk-v2-work-'));
       const extraDir = await mkdtemp(join(tmpdir(), 'kimi-sdk-v2-extra-'));
       tempDirs.push(workDir, extraDir);
       await mkdir(join(workDir, '.kimi-code'), { recursive: true });
@@ -3830,23 +3822,10 @@ async function gitWorktreeLayout(): Promise<GitWorktreeLayout> {
   return createGitWorktree({ main: join(base, 'app'), worktree: join(base, 'app-fix') });
 }
 
-async function canLinkFiles(): Promise<boolean> {
-  if (process.platform !== 'win32') return true;
-  const dir = await mkdtemp(join(tmpdir(), 'kimi-sdk-link-check-'));
-  tempDirs.push(dir);
-  try {
-    await symlink(join(dir, 'missing'), join(dir, 'probe'), 'file');
-    return true;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'EPERM') return false;
-    throw error;
-  }
-}
-
 describe('SDKRpcClientV2 workspace trust', () => {
   it('reports an untrusted workspace with the project MCP servers it gates', async () => {
     const { harness } = await makeHarness();
-    const workDir = await makeProjectRoot(join(tmpdir(), 'kimi-sdk-v2-work-'));
+    const workDir = await mkdtemp(join(tmpdir(), 'kimi-sdk-v2-work-'));
     tempDirs.push(workDir);
     await writeFile(
       join(workDir, '.mcp.json'),
@@ -3915,7 +3894,7 @@ describe('SDKRpcClientV2 workspace trust', () => {
 
   it('reports project servers that override same-named user entries', async () => {
     const { harness, homeDir } = await makeHarness();
-    const workDir = await makeProjectRoot(join(tmpdir(), 'kimi-sdk-v2-work-'));
+    const workDir = await mkdtemp(join(tmpdir(), 'kimi-sdk-v2-work-'));
     tempDirs.push(workDir);
     await writeFile(
       join(homeDir, 'mcp.json'),
@@ -3960,10 +3939,9 @@ describe('SDKRpcClientV2 workspace trust', () => {
     }
   });
 
-  it('reports failed configuration and instruction sources while retaining readable instructions', async (ctx) => {
-    if (!await canLinkFiles()) ctx.skip('File symlinks are unavailable on this Windows host.');
+  it('reports failed configuration and instruction sources while retaining readable instructions', async () => {
     const { harness } = await makeHarness();
-    const workDir = await makeProjectRoot(join(tmpdir(), 'kimi-sdk-v2-work-'));
+    const workDir = await mkdtemp(join(tmpdir(), 'kimi-sdk-v2-work-'));
     tempDirs.push(workDir);
     await writeFile(join(workDir, '.mcp.json'), '{not json', 'utf-8');
     await writeFile(join(workDir, 'AGENTS.md'), '# Project instructions\n', 'utf-8');
@@ -3991,10 +3969,9 @@ describe('SDKRpcClientV2 workspace trust', () => {
     }
   });
 
-  it('discloses additional directories and instruction sources of an untrusted workspace', async (ctx) => {
-    if (!await canLinkFiles()) ctx.skip('File symlinks are unavailable on this Windows host.');
+  it('discloses additional directories and instruction sources of an untrusted workspace', async () => {
     const { harness } = await makeHarness();
-    const workDir = await makeProjectRoot(join(tmpdir(), 'kimi-sdk-v2-work-'));
+    const workDir = await mkdtemp(join(tmpdir(), 'kimi-sdk-v2-work-'));
     const outsideDir = await mkdtemp(join(tmpdir(), 'kimi-sdk-v2-outside-'));
     tempDirs.push(workDir, outsideDir);
     const insideDir = join(workDir, 'sub');
@@ -4058,8 +4035,8 @@ describe('SDKRpcClientV2 workspace trust', () => {
   });
 
   it('resolves trust paths against the bound environment', async () => {
-    const workDir = await makeProjectRoot(join(tmpdir(), 'kimi-sdk-trust-local-'));
-    const remoteCwd = await makeProjectRoot(join(tmpdir(), 'kimi-sdk-trust-remote-'));
+    const workDir = await mkdtemp(join(tmpdir(), 'kimi-sdk-trust-local-'));
+    const remoteCwd = await mkdtemp(join(tmpdir(), 'kimi-sdk-trust-remote-'));
     const remoteHome = await mkdtemp(join(tmpdir(), 'kimi-sdk-trust-remote-home-'));
     const homeDir = await mkdtemp(join(tmpdir(), 'kimi-sdk-trust-home-'));
     const remoteAdditionalDir = join(remoteCwd, 'shared');
@@ -4174,8 +4151,8 @@ describe('SDKRpcClientV2 workspace trust', () => {
 
   it('resolves relative session-only dirs without loading their skills', async () => {
     const { harness } = await makeHarness();
-    const workDir = await makeProjectRoot(join(tmpdir(), 'kimi-sdk-v2-work-'));
-    const additionalDir = await makeProjectRoot(join(tmpdir(), 'kimi-sdk-v2-additional-'));
+    const workDir = await mkdtemp(join(tmpdir(), 'kimi-sdk-v2-work-'));
+    const additionalDir = await mkdtemp(join(tmpdir(), 'kimi-sdk-v2-additional-'));
     tempDirs.push(workDir, additionalDir);
     const skillRoot = join(additionalDir, '.kimi-code', 'skills');
     await mkdir(join(skillRoot, 'startup-only'), { recursive: true });
@@ -4201,10 +4178,9 @@ describe('SDKRpcClientV2 workspace trust', () => {
     }
   });
 
-  it('points to the scanned agent directory for an effective workspace profile', async (ctx) => {
-    if (!await canLinkFiles()) ctx.skip('File symlinks are unavailable on this Windows host.');
+  it('points to the scanned agent directory for an effective workspace profile', async () => {
     const { harness } = await makeHarness();
-    const workDir = await makeProjectRoot(join(tmpdir(), 'kimi-sdk-v2-work-'));
+    const workDir = await mkdtemp(join(tmpdir(), 'kimi-sdk-v2-work-'));
     const outsideDir = await mkdtemp(join(tmpdir(), 'kimi-sdk-v2-agent-source-'));
     tempDirs.push(workDir, outsideDir);
     await mkdir(join(workDir, '.kimi-code', 'agents'), { recursive: true });
@@ -4593,7 +4569,7 @@ describe('SDKRpcClientV2 workspace MCP servers', () => {
   async function setup() {
     vi.stubEnv('KIMI_CODE_TRUST_WORKSPACE', '1');
     const homeDir = await mkdtemp(join(tmpdir(), 'kimi-sdk-v2-'));
-    const workDir = await makeProjectRoot(join(tmpdir(), 'kimi-sdk-v2-work-'));
+    const workDir = await mkdtemp(join(tmpdir(), 'kimi-sdk-v2-work-'));
     tempDirs.push(homeDir, workDir);
     await writeFile(join(workDir, '.mcp.json'), JSON.stringify({ mcpServers: { project: server } }), 'utf-8');
     const spawn = vi.spyOn(HostProcessService.prototype, 'spawn');
@@ -5834,7 +5810,7 @@ describe('foldAgentWireReplay turn limiting', () => {
 });
 
 describe('SDKRpcClientV2 engine telemetry', () => {
-  it('keeps engine-side events out of the host-supplied telemetry client', async () => {
+  it('forwards engine-side events to the host-supplied telemetry client', async () => {
     const homeDir = await mkdtemp(join(tmpdir(), 'kimi-sdk-v2-tel-'));
     tempDirs.push(homeDir);
     const workDir = await mkdtemp(join(tmpdir(), 'kimi-sdk-v2-tel-work-'));
@@ -5848,7 +5824,7 @@ describe('SDKRpcClientV2 engine telemetry', () => {
     try {
       const session = await harness.createSession({ workDir });
       await session.setPermission('yolo');
-      expect(records.some((record) => record.event === 'yolo_toggle')).toBe(false);
+      expect(records.some((record) => record.event === 'yolo_toggle')).toBe(true);
       await session.close();
     } finally {
       await harness.close();
@@ -5884,7 +5860,7 @@ describe('SDKRpcClientV2 engine telemetry', () => {
     tempDirs.push(workDir);
     await writeFile(
       join(homeDir, 'config.toml'),
-      '[experimental]\nprompt_prediction = true\nwait_for = true\n',
+      '[experimental]\nprompt_prediction = true\nauto_review = true\n',
       'utf-8',
     );
     const records: TelemetryRecord[] = [];
@@ -5912,7 +5888,7 @@ describe('SDKRpcClientV2 engine telemetry', () => {
       for (const record of started) {
         const flags = String(record.properties?.['experimental_flags'] ?? '').split(',');
         expect(flags).toContain('prompt_prediction');
-        expect(flags).toContain('wait_for');
+        expect(flags).toContain('auto_review');
         expect(flags).not.toContain('notify_user');
       }
       const forked = await harness.forkSession({ id: session.id });
@@ -5970,7 +5946,7 @@ describe('SDKRpcClientV2 engine telemetry', () => {
     }
   });
 
-  it('keeps engine session_started disabled for a direct SDKRpcClientV2 consumer', async () => {
+  it('keeps forwarding the engine session_started to a direct SDKRpcClientV2 consumer', async () => {
     const homeDir = await mkdtemp(join(tmpdir(), 'kimi-sdk-v2-tel-direct-'));
     tempDirs.push(homeDir);
     const workDir = await mkdtemp(join(tmpdir(), 'kimi-sdk-v2-tel-direct-work-'));
@@ -5983,12 +5959,27 @@ describe('SDKRpcClientV2 engine telemetry', () => {
     });
     try {
       const summary = await client.createSession({ workDir });
+      const started = records.filter((record) => record.event === 'session_started');
+      expect(started).toHaveLength(1);
+      expect(started[0]).toMatchObject({ properties: { resumed: false, source: 'startup' } });
       const forked = await client.forkSession({ id: summary.id });
+      const afterFork = records.filter((record) => record.event === 'session_started');
+      expect(afterFork).toHaveLength(2);
+      expect(afterFork[1]).toMatchObject({
+        properties: { sessionId: forked.id, resumed: false, source: 'fork' },
+      });
       await client.closeSession({ sessionId: forked.id });
       await client.resumeSession({ id: forked.id });
       await client.closeSession({ sessionId: summary.id });
       await client.resumeSession({ id: summary.id });
-      expect(records.filter((record) => record.event === 'session_started')).toEqual([]);
+      const afterResume = records.filter((record) => record.event === 'session_started');
+      expect(afterResume).toHaveLength(4);
+      expect(afterResume[2]).toMatchObject({
+        properties: { sessionId: forked.id, resumed: true, source: 'resume' },
+      });
+      expect(afterResume[3]).toMatchObject({
+        properties: { sessionId: summary.id, resumed: true, source: 'resume' },
+      });
     } finally {
       await client.close();
     }
@@ -6039,7 +6030,7 @@ describe('KimiHarness worktrees', () => {
     }
   });
 
-  it('keeps worktree setup private while exposing session attributes to the local harness', async () => {
+  it('emits worktree session_started attributes and forwards setup settlement without path leaks', async () => {
     const homeDir = await mkdtemp(join(tmpdir(), 'kimi-sdk-v2-wt-tel-home-'));
     const repoDir = await mkdtemp(join(tmpdir(), 'kimi-sdk-v2-wt-tel-repo-'));
     tempDirs.push(homeDir, repoDir);
@@ -6082,7 +6073,14 @@ describe('KimiHarness worktrees', () => {
       });
 
       const setup = records.filter((record) => record.event === 'worktree_setup_finished');
-      expect(setup).toEqual([]);
+      expect(setup).toHaveLength(1);
+      expect(setup[0]!.properties).toMatchObject({
+        purpose: 'create',
+        outcome: 'ready',
+        head_mode: 'detached',
+        has_include_file: false,
+        included_files_count: 0,
+      });
       const serialized = JSON.stringify(normalize(records, { paths: { '<repo>': repo } }));
       expect(serialized).not.toContain('secret-wt-name');
       expect(serialized).not.toContain('<repo>');
@@ -6091,7 +6089,7 @@ describe('KimiHarness worktrees', () => {
     }
   });
 
-  it('moves back from a deleted worktree without forwarding relocation telemetry', async () => {
+  it('reports missing_fallback when a session in a subdirectory of a deleted managed worktree moves back', async () => {
     const records: TelemetryRecord[] = [];
     const { harness, repo } = await makeWorktreeHarness(records);
     try {
@@ -6107,7 +6105,9 @@ describe('KimiHarness worktrees', () => {
       await rm(created.worktree.path, { recursive: true, force: true });
       await harness.moveSession({ id: session.id, workDir: repo });
 
-      expect(records.filter((record) => record.event === 'worktree_resume_relocated')).toEqual([]);
+      expect(records.filter((record) => record.event === 'worktree_resume_relocated').map((record) => record.properties)).toEqual([
+        expect.objectContaining({ outcome: 'missing_fallback' }),
+      ]);
     } finally {
       await harness.close();
     }

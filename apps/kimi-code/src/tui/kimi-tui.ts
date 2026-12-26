@@ -47,7 +47,7 @@ import {
 
 import { resolveAdditionalDirs, resolveLaunchPaths } from '#/cli/launch-paths';
 import type { CLIOptions } from '#/cli/options';
-import { signalExitCode } from '#/cli/run-prompt';
+import { raceWithTimeout, signalExitCode } from '#/cli/run-prompt';
 import { MigrationScreenComponent, type MigrationScreenResult } from '#/migration/index';
 import { TuiModePromptController } from '#/tui/controllers/tui-mode-prompt';
 import { copyTextToClipboard } from '#/utils/clipboard/clipboard-text';
@@ -193,7 +193,7 @@ import type { ApprovalPanelData, QuestionPanelData } from './reverse-rpc/types';
 import { currentTheme, getColorPalette, getBuiltInPalette } from './theme';
 import type { ColorToken, ResolvedTheme, ThemeName } from './theme';
 import type { TuiModeSwitchResult } from './tui-renderer';
-import { createTUIState, mountFooter, setEditorSlot, type TUIState } from './tui-state';
+import { createTUIState, invalidateThemedContent, mountFooter, setEditorSlot, type TUIState } from './tui-state';
 import {
   INITIAL_LIVE_PANE,
   isPromptQueuedMessage,
@@ -461,6 +461,7 @@ export class KimiTUI {
   sessionEventUnsubscribe: (() => void) | undefined;
   cancelInFlight: (() => void) | undefined;
   private promptBeforeTurn: { readonly promptId: string; cancelRequested: boolean } | undefined;
+  private latestPromptEntries: { readonly promptId: string; readonly entries: readonly TranscriptEntry[] } | undefined;
   deferUserMessages = false;
   aborted = false;
   lastCompactionTrigger: CompactionStartedEvent['trigger'] | undefined;
@@ -1062,6 +1063,7 @@ export class KimiTUI {
     this.startClipboardImageHintController();
     this.terminalFocusTrackingDispose = installTerminalFocusTracking(this.state, () => {
       this.programStatus.acknowledgeResults();
+      this.clipboardImageHintController?.recoverTerminalFocus();
     });
     this.refreshTerminalThemeTracking();
   }
@@ -1449,10 +1451,7 @@ export class KimiTUI {
       return { consume: true };
     });
     if (this.backgroundRefreshPromise !== undefined) {
-      await Promise.race([
-        this.backgroundRefreshPromise,
-        new Promise((resolve) => setTimeout(resolve, 1500)),
-      ]);
+      await raceWithTimeout(this.backgroundRefreshPromise, 1500);
     }
     this.streamingUI.discardPending();
     this.tasksBrowserController.close();
@@ -2069,6 +2068,7 @@ export class KimiTUI {
     const skills = prepared.skills;
     const promptId = randomUUID();
     this.promptBeforeTurn = { promptId, cancelRequested: false };
+    this.latestPromptEntries = { promptId, entries: [entry] };
     const request = this.trackPendingEntries(
       [entry],
       session.promptWithSkills(input, skills, { promptId }),
@@ -2559,6 +2559,7 @@ export class KimiTUI {
     }
     const promptId = submissionId ?? randomUUID();
     this.promptBeforeTurn = { promptId, cancelRequested: false };
+    this.latestPromptEntries = { promptId, entries: [entry] };
     const request = this.trackPendingEntries(
       [entry],
       session.prompt(sdkInput, { promptId }),
@@ -2730,7 +2731,7 @@ export class KimiTUI {
   private canSteerQueueIntoRunningTurn(): boolean {
     const phase = this.state.appState.streamingPhase;
     return (
-      (this.state.appState.towerMode || this.streamingUI.isWaitForRunning()) &&
+      (this.state.appState.towerMode || this.streamingUI.isTaskOutputWaitRunning()) &&
       phase !== 'idle' &&
       phase !== 'shell' &&
       !this.deferUserMessages &&
@@ -2899,6 +2900,13 @@ export class KimiTUI {
     if (this.promptBeforeTurn?.promptId !== promptId) return false;
     this.promptBeforeTurn = undefined;
     return true;
+  }
+
+  withdrawBlockedPrompt(promptId: string): void {
+    const latest = this.latestPromptEntries;
+    if (latest?.promptId !== promptId) return;
+    this.latestPromptEntries = undefined;
+    this.removeTranscriptEntries(latest.entries);
   }
 
   notePromptTurnStarted(promptId?: string): void {
@@ -3110,6 +3118,9 @@ export class KimiTUI {
       steerPending: startsNewTurn ? undefined : true,
     }));
     for (const entry of steeredEntries) this.appendTranscriptEntry(entry);
+    if (startsNewTurn && skillPromptId !== undefined) {
+      this.latestPromptEntries = { promptId: skillPromptId, entries: steeredEntries };
+    }
     const mediaAttachmentIds = input.flatMap((item) => [
       ...new Set([...(item.imageAttachmentIds ?? []), ...(item.videoAttachmentIds ?? [])]),
     ]);
@@ -3690,7 +3701,6 @@ export class KimiTUI {
       planMode: status.planMode,
       swarmMode: status.swarmMode ?? false,
       towerMode: status.towerMode ?? false,
-      loopLifecycleEvents: status.loopLifecycleEvents === true,
       contextTokens: status.contextTokens,
       maxContextTokens: status.maxContextTokens,
       contextUsage: status.contextUsage,
@@ -3987,6 +3997,7 @@ export class KimiTUI {
     this.surveyController.reset();
     this.streamingUI.discardPending();
     this.streamingUI.resetContinuation();
+    this.state.terminalState.notificationKeys.clear();
     this.resetSteerDeliveries();
     if (options?.keepQueuedMessages !== true) this.clearQueuedMessages();
     this.programStatus.resetSession();
@@ -5167,14 +5178,14 @@ export class KimiTUI {
     currentTheme.setPalette(palette);
     this.setAppState({ theme: themeName });
     this.updateEditorBorderHighlight();
-    this.state.transcriptContainer.invalidate();
+    invalidateThemedContent(this.state);
     this.state.ui.requestRender(true);
   }
 
   refreshTerminalThemeTracking(): void {
     this.stopTerminalThemeTracking();
     this.terminalThemeTrackingDispose = installTerminalThemeTracking(
-      this.state,
+      this.state.ui,
       (resolved) => {
         void this.applyResolvedAutoTheme(resolved);
       },
@@ -5196,7 +5207,7 @@ export class KimiTUI {
     if (currentTheme.palette === palette) return;
     currentTheme.setPalette(palette);
     this.updateEditorBorderHighlight();
-    this.state.transcriptContainer.invalidate();
+    invalidateThemedContent(this.state);
     this.state.ui.requestRender(true);
   }
 

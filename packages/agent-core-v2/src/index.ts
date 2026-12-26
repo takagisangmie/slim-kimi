@@ -242,7 +242,9 @@ export * from '#/features/plugin/app/availability';
 export * from '#/features/plugin/app/commands';
 export * from '#/features/plugin/app/manifest';
 export * from '#/features/plugin/app/store';
+export * from '#/features/plugin/app/subpath';
 export * from '#/features/plugin/app/source';
+export * from '#/features/plugin/app/git-resolver';
 export * from '#/features/plugin/app/github-resolver';
 export * from '#/features/plugin/app/archive';
 export * from '#/features/plugin/app/manager';
@@ -485,6 +487,7 @@ export {
   type ApprovalDecision,
   type ApprovalRequest as SessionApprovalRequest,
   type ApprovalResponse as SessionApprovalResponse,
+  type ApprovalResult as SessionApprovalResult,
 } from '#/features/interaction/approval';
 export * from '#/features/interaction/tools/ask-user-question/ask-user-question';
 export * from '#/app/gateway/gateway';

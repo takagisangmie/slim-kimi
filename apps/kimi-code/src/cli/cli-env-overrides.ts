@@ -112,26 +112,6 @@ export const READ_ONLY_ALLOWED_TOOLS: readonly string[] = [
   'GetGoal',
 ];
 
-export const DENY_ALL_MUTATING_TOOLS: readonly string[] = [
-  'Write',
-  'Edit',
-  'MultiEdit',
-  'NotebookEdit',
-  'Bash',
-  'TaskStop',
-  'CronCreate',
-  'CronDelete',
-  'FetchURL',
-  'WebSearch',
-  'CreateGoal',
-  'SetGoalBudget',
-  'UpdateGoal',
-  'ExitPlanMode',
-  'Agent',
-  'AgentSwarm',
-  'TowerExec',
-];
-
 export function resolveEffectivePermissionMode(
   opts: Pick<CLIOptions, 'permission' | 'dangerouslySkipPermissions' | 'auto' | 'yolo'>,
   defaultForPrint: 'auto' | 'manual' = 'auto',
