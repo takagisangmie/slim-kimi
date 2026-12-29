@@ -1,5 +1,9 @@
 # @moonshot-ai/kimi-code
 
+## 2.11.1-slim.1
+
+The main agent now adds subagent launch instructions to the system prompt and `Agent` tool description only for `k3.1-pro` and `k3.1-pro-highspeed`. Other models receive shorter prompts. Switching back to a model restores its original request prefix for cache reuse.
+
 ## 2.11.0-slim.1
 
 - `TaskOutput` can wait for background work and return only new output. `TaskList` shows durations and task details. Existing sessions that used `WaitFor` can still call it.

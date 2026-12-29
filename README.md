@@ -1,10 +1,14 @@
 # slim-kimi
 
-[简体中文](README.zh-CN.md) · 2.11.0-slim.1 · MIT
+[简体中文](README.zh-CN.md) · 2.11.1-slim.1 · MIT
 
 A trimmed, standalone terminal coding agent compiled directly from Moonshot AI's MIT-licensed `kimi-code` TypeScript monorepo (`apps/kimi-code`, `@moonshot-ai/agent-core-v2`, `@moonshot-ai/core`, `@moonshot-ai/acp-server`, and supporting packages) into a self-contained Node.js 24 Single Executable Application (SEA).
 
 Zero telemetry (`@moonshot-ai/kimi-telemetry` neutralized to no-ops; no OTLP/Sentry/analytics), no vendor OAuth sign-in wall when using a direct API key or custom endpoint, no automatic update checks, and no commercial content-policy refusal boilerplate. Mechanical workspace safety (workspace containment, secret redaction, permission modes, CRLF/BOM handling, and process-tree cleanup) is preserved.
+
+## Changes in 2.11.1-slim.1
+
+The main agent now adds subagent launch instructions to the system prompt and `Agent` tool description only for `k3.1-pro` and `k3.1-pro-highspeed`. Other models receive shorter prompts. Switching back to a model restores its original request prefix for cache reuse.
 
 ## Changes in 2.11.0-slim.1
 
@@ -72,7 +76,7 @@ slim-kimi acp
 - `-c, --continue` / `-S, --session [id]`: Resume previous or specific session.
 - `--plan` / `--agent` / `--agent-file` / `--add-dir` / `--skills-dir`: Plan mode, custom agent profiles, additional workspace directories, and explicit skill directories.
 - `export` / `fork` / `provider` / `session` / `acp` / `doctor` / `migrate` / `import-sessions`: Session management, provider catalog/registry management, ACP JSON-RPC server over stdio, config validation, and migration subcommands.
-- `-V, --version`: Print `slim-kimi 2.11.0-slim.1`.
+- `-V, --version`: Print `slim-kimi 2.11.1-slim.1`.
 
 ## Agent tools, teamwork & extensibility
 
