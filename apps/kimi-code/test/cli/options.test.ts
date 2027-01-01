@@ -286,6 +286,27 @@ describe('CLI options parsing', () => {
       expect(() => validateOptions(opts)).toThrow('Cannot combine --prompt with --plan.');
     });
 
+    it.each([
+      { args: ['--prompt', 'hi', '--auto'], message: 'Cannot combine --prompt with --auto.' },
+      { args: ['--yolo', '--auto'], message: 'Cannot combine --yolo with --auto.' },
+      { args: ['--environment', ' '], message: 'Environment cannot be empty.' },
+      { args: ['--environment', 'box', '--environment-cwd', ' '], message: 'Environment cwd cannot be empty.' },
+    ])('rejects $args', ({ args, message }) => {
+      expect(() => validateOptions(parse(args))).toThrow(new OptionConflictError(message));
+    });
+
+    it('names a mistyped command and points to the help instead of starting a session', () => {
+      const errors: string[] = [];
+      const start = vi.fn();
+      const program = createProgram('0.1.0-test', start, () => {});
+      program.exitOverride();
+      program.configureOutput({ writeErr: (text) => errors.push(text) });
+
+      expect(() => program.parse(['node', 'kimi', 'sesion'])).toThrow();
+      expect(errors.join('')).toBe("unknown command 'sesion'. See 'slim-kimi --help'.\n");
+      expect(start).not.toHaveBeenCalled();
+    });
+
     it('parses --output-format=stream-json in prompt mode', () => {
       const opts = parse(['-p', 'run this', '--output-format=stream-json']);
       expect(opts.outputFormat).toBe('stream-json');

@@ -7,61 +7,29 @@ import {
   type CompactionRetentionStrategy,
 } from '#/agent/contextMemory/compactionRetention';
 import { createUserMessage, createAssistantMessage } from '@moonshot-ai/core/llm/message';
-import {
-  COMPACTION_HYSTERESIS_RETENTION_RATIO,
-  DefaultCompactionStrategy,
-  RuntimeCompactionStrategy,
-} from '#/features/compaction/strategy';
-import type { ProfileModelContext } from '#/agent/profile/profile';
+import { RuntimeCompactionStrategy } from '#/features/compaction/strategy';
 
-describe('DefaultCompactionStrategy', () => {
+describe('default compaction thresholds', () => {
   it('reserves response context by default before the ratio threshold is reached', () => {
-    const strategy = new DefaultCompactionStrategy(() => 256_000);
+    const strategy = new RuntimeCompactionStrategy(() => ({ model: { maxContextSize: 256_000 } }));
 
     expect(strategy.shouldCompact(210_000)).toBe(true);
     expect(strategy.shouldBlock(210_000)).toBe(true);
   });
 
-  it('scales reserved context proportionally on narrow windows (64K -> 16K reserve, 48K usable)', () => {
-    const strategy = new DefaultCompactionStrategy(() => 64_000);
-
-    expect(strategy.effectiveReservedContextSize()).toBe(16_000);
-    expect(strategy.triggerThreshold()).toBe(48_000);
-    // 14,000 tokens must NOT trigger compaction on a 64K window
-    expect(strategy.shouldCompact(14_000)).toBe(false);
-    expect(strategy.shouldCompact(47_999)).toBe(false);
-    expect(strategy.shouldCompact(48_000)).toBe(true);
-    expect(strategy.shouldBlock(48_000)).toBe(true);
-
-    // Post-compaction budget leaves hysteresis headroom below 48,000
-    const budget = strategy.postCompactionMessageBudget(2_000);
-    expect(budget).toBe(Math.floor(48_000 * COMPACTION_HYSTERESIS_RETENTION_RATIO) - 2_000);
-    expect(budget + 2_000).toBeLessThan(48_000);
-    expect(strategy.shouldCompact(budget + 2_000)).toBe(false);
-  });
-
-  it('keeps 50,000 reserve on 500K default window', () => {
-    const strategy = new DefaultCompactionStrategy(() => 500_000);
-    expect(strategy.effectiveReservedContextSize()).toBe(50_000);
-    expect(strategy.triggerThreshold()).toBe(425_000);
-    expect(strategy.shouldCompact(424_999)).toBe(false);
-    expect(strategy.shouldCompact(425_000)).toBe(true);
-  });
-
-  it('scales reserved context on 32K window without collapsing usable budget', () => {
-    const strategy = new DefaultCompactionStrategy(() => 32_000, {
-      triggerRatio: 0.85,
-      blockRatio: 0.85,
+  it('ignores reserved context when the reserve is not smaller than the model window', () => {
+    const strategy = new RuntimeCompactionStrategy(() => ({
+      model: { maxContextSize: 32_000 },
       reservedContextSize: 50_000,
-      maxCompactionPerTurn: 3,
-      maxOverflowCompactionAttempts: 3,
-    });
+    }));
 
-    expect(strategy.effectiveReservedContextSize()).toBe(8_000);
+    const implicit = new RuntimeCompactionStrategy(() => ({ model: { maxContextSize: 32_000 } }));
+    expect(implicit.shouldCompact(23_999)).toBe(false);
+    expect(implicit.shouldCompact(24_000)).toBe(true);
     expect(strategy.shouldCompact(1)).toBe(false);
     expect(strategy.shouldBlock(1)).toBe(false);
-    expect(strategy.shouldCompact(24_000)).toBe(true);
-    expect(strategy.shouldBlock(24_000)).toBe(true);
+    expect(strategy.shouldCompact(24_000)).toBe(false);
+    expect(strategy.shouldBlock(27_200)).toBe(true);
   });
 
   it.each([
@@ -76,14 +44,7 @@ describe('DefaultCompactionStrategy', () => {
     { name: 'heavy tool schemas keep a viable floor within a 5% output reserve', maxSize: 20_000, config: { reservedContextSize: 4_000 }, overhead: 18_032, expected: 968 },
     { name: 'unknown window leaves the budget unbounded', maxSize: 0, config: {}, overhead: 500, expected: Number.POSITIVE_INFINITY },
   ])('computes post-compaction message budget: $name', ({ maxSize, config, overhead, expected }) => {
-    const strategy = new DefaultCompactionStrategy(() => maxSize, {
-      triggerRatio: 0.85,
-      blockRatio: 0.85,
-      reservedContextSize: 50_000,
-      maxCompactionPerTurn: 3,
-      maxOverflowCompactionAttempts: 3,
-      ...config,
-    });
+    const strategy = new RuntimeCompactionStrategy(() => ({ model: { maxContextSize: maxSize }, ...config }));
 
     expect(strategy.postCompactionMessageBudget(overhead)).toBe(expected);
   });
@@ -95,12 +56,12 @@ describe('RuntimeCompactionStrategy', () => {
       id: 'custom-retention',
       retain: () => ({ beforeSummary: [], afterSummary: [], keptUserMessageCount: 0 }),
     };
-    const context: ProfileModelContext = {
+    const context = {
       model: { maxContextSize: 200_000, maxInputSize: 100_000 },
       compactionTriggerRatio: 0.8,
       reservedContextSize: 10_000,
-    } as unknown as ProfileModelContext;
-    const strategy = new RuntimeCompactionStrategy(() => context, undefined, custom);
+    };
+    const strategy = new RuntimeCompactionStrategy(() => context, custom);
 
     expect(strategy.retentionStrategy).toBe(custom);
     expect(strategy.postCompactionMessageBudget(5_000)).toBe(55_000);
@@ -108,7 +69,7 @@ describe('RuntimeCompactionStrategy', () => {
   });
 
   it('prevents narrow 64K retention from exceeding post-compaction hysteresis budget', () => {
-    const strategy = new DefaultCompactionStrategy(() => 64_000);
+    const strategy = new RuntimeCompactionStrategy(() => ({ model: { maxContextSize: 64_000 } }));
     const budget = strategy.postCompactionMessageBudget(2_000);
     const history = Array.from({ length: 20 }, (_, i) =>
       i % 2 === 0

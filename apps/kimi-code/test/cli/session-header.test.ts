@@ -32,6 +32,8 @@ it.each([
   const root = await mkdtemp(join(tmpdir(), 'session-header-'));
   const homeDir = join(root, 'home');
   const workDir = join(root, 'project');
+  await mkdir(homeDir, { recursive: true });
+  await writeFile(join(homeDir, 'config.toml'), '[prompt_prediction]\nenabled = false\n');
   await mkdir(join(workDir, '.git'), { recursive: true });
   await writeFile(join(workDir, 'fixture.txt'), 'tool-result-from-disk');
   // Direct protocols omit the vendor-specific step metadata used by the fake

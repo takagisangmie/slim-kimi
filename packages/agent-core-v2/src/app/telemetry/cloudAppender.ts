@@ -1,5 +1,5 @@
 import type { ServicesAccessor } from '#/_base/di/instantiation';
-import type { KimiRegionResolution } from '@moonshot-ai/kimi-code-account';
+import type { KimiRegionResolution } from '#/features/serviceRegion/resolve';
 import type { IBootstrapService } from '#/app/bootstrap/bootstrap';
 import type { IFileSystemStorageService } from '#/persistence/interface/storage';
 

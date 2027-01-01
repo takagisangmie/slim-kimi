@@ -1,5 +1,14 @@
 # @moonshot-ai/kimi-code
 
+## 2.12.0-slim.1
+
+Synced applicable CLI, `agent-core-v2`, `core`, `pi-tui`, `acp-server`, and plugin improvements from upstream `@moonshot-ai/kimi-code@2.12.0` (553 commits ahead of 2.11.1).
+
+- Chinese TUI language setting (`/settings` -> `Language` -> `简体中文`), early fullscreen loading input box, and `[prompt_prediction] enabled` config support.
+- Unified `Read` for images and videos in new sessions, cooperative session lock handoff, and `AgentSwarm` staggered leader launch for KV prefix cache reuse.
+- ACP `/undo`, `--agent`/`--agent-file`/`--skills-dir` forwarding, compaction replay fixes, approval previews, MCP startup warnings, and core result limiters.
+- Preserved all slim-kimi customizations: zero telemetry, zero OAuth login wall, 3 direct protocols (`anthropic`/`openai`/`responses`) with zero-config discovery & `--api-key`, 500,000 context / 131,072 output defaults, `x-session-id` continuity & rotation, explicit `--permission deny`, Windows hover-disabled & 3-to-6-line wheel DECSTBM scrolling, CP936 ConPTY usability, and PortableGit discovery.
+
 ## 2.11.1-slim.1
 
 The main agent now adds subagent launch instructions to the system prompt and `Agent` tool description only for `k3.1-pro` and `k3.1-pro-highspeed`. Other models receive shorter prompts. Switching back to a model restores its original request prefix for cache reuse.

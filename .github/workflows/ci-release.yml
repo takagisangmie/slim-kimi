@@ -46,7 +46,7 @@ jobs:
           pnpm --filter @moonshot-ai/core test
           pnpm --filter @moonshot-ai/kimi-telemetry test
           pnpm --filter @moonshot-ai/kimi-code-account exec vitest run
-          pnpm --filter @moonshot-ai/agent-core-v2 exec vitest run test/features/compaction/strategy.test.ts test/features/providerCatalog/config/envOverlay.test.ts test/features/providerCatalog/catalog/model/modelAuth.test.ts test/features/providerCatalog/catalog/model/completionBudget.test.ts test/agent/toolResultTruncation/toolResultTruncation.test.ts test/agent/toolExecutor/toolScheduler.test.ts
+          pnpm --filter @moonshot-ai/agent-core-v2 exec vitest run test/features/compaction/strategy.test.ts test/features/providerCatalog/config/envOverlay.test.ts test/features/providerCatalog/catalog/model/modelAuth.test.ts test/features/providerCatalog/catalog/model/completionBudget.test.ts test/agent/toolExecutor/toolResult.test.ts test/agent/toolExecutor/toolScheduler.test.ts
           pnpm --filter @moonshot-ai/kimi-code exec vitest run --project cli test/cli/options.test.ts test/cli/feature-map.test.ts test/cli/version.test.ts test/cli/main.test.ts test/native/build-scripts.test.ts test/scripts/native/manifest.test.ts
       - name: Build and smoke-test Node 24 SEA binary (${{ matrix.target }})
         env:

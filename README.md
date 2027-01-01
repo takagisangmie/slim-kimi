@@ -1,10 +1,20 @@
 # slim-kimi
 
-[简体中文](README.zh-CN.md) · 2.11.1-slim.1 · MIT
+[简体中文](README.zh-CN.md) · 2.12.0-slim.1 · MIT
 
 A trimmed, standalone terminal coding agent compiled directly from Moonshot AI's MIT-licensed `kimi-code` TypeScript monorepo (`apps/kimi-code`, `@moonshot-ai/agent-core-v2`, `@moonshot-ai/core`, `@moonshot-ai/acp-server`, and supporting packages) into a self-contained Node.js 24 Single Executable Application (SEA).
 
 Zero telemetry (`@moonshot-ai/kimi-telemetry` neutralized to no-ops; no OTLP/Sentry/analytics), no vendor OAuth sign-in wall when using a direct API key or custom endpoint, no automatic update checks, and no commercial content-policy refusal boilerplate. Mechanical workspace safety (workspace containment, secret redaction, permission modes, CRLF/BOM handling, and process-tree cleanup) is preserved.
+
+## Changes in 2.12.0-slim.1
+
+- Added Chinese interface support in the TUI (choose `简体中文` under `Language` in `/settings`).
+- Added an early fullscreen loading input box so text typed during startup is kept and submitted in order.
+- Enabled prompt prediction by default in the TUI; configure `[prompt_prediction] enabled = false` in `config.toml` to disable it.
+- Unified image and video reading into `Read` for new sessions (older sessions retain `ReadMediaFile` compatibility).
+- Replaced forced session lock takeover with cooperative handoff requests, confirmation before stopping another instance's background tasks, and read-only takeover notices.
+- `AgentSwarm` now starts a single leader subagent first before staggering remaining launches at a 700 ms cadence to reuse KV prefix cache across first requests.
+- Synced upstream 2.12.0 ACP improvements (`/undo` in `slim-kimi acp`, `--agent`/`--agent-file`/`--skills-dir` forwarding, compaction replay & history preservation, approval previews, MCP startup warnings) and core result limiters while keeping all slim-kimi defaults, direct protocols, zero telemetry, and Windows ConPTY/scrolling behavior intact.
 
 ## Changes in 2.11.1-slim.1
 
@@ -76,11 +86,11 @@ slim-kimi acp
 - `-c, --continue` / `-S, --session [id]`: Resume previous or specific session.
 - `--plan` / `--agent` / `--agent-file` / `--add-dir` / `--skills-dir`: Plan mode, custom agent profiles, additional workspace directories, and explicit skill directories.
 - `export` / `fork` / `provider` / `session` / `acp` / `doctor` / `migrate` / `import-sessions`: Session management, provider catalog/registry management, ACP JSON-RPC server over stdio, config validation, and migration subcommands.
-- `-V, --version`: Print `slim-kimi 2.11.1-slim.1`.
+- `-V, --version`: Print `slim-kimi 2.12.0-slim.1`.
 
 ## Agent tools, teamwork & extensibility
 
-- **Core & workspace tools**: `Read`, `ReadMediaFile`, `Write`, `Edit`, `Bash`, `Glob`, `Grep`, `FetchURL`, `WebSearch` (when search endpoint is configured), `TodoList`, `AskUserQuestion`, `NotifyUser`, `ExitPlanMode`, `Skill`, `select_tools`.
+- **Core & workspace tools**: `Read` (including images and videos in new sessions; legacy `ReadMediaFile` kept for older sessions), `Write`, `Edit`, `Bash`, `Glob`, `Grep`, `FetchURL`, `WebSearch` (when search endpoint is configured), `TodoList`, `AskUserQuestion`, `NotifyUser`, `ExitPlanMode`, `Skill`, `select_tools`.
 - **Multi-agent / Teamwork**:
   - `Agent` subagent spawning (`coder`, `explore`, `plan`, custom `.agents/` / `~/.kimi-code/agents/*.md`, background execution, `resume`, `TaskList`, `TaskOutput`, `TaskStop`).
   - `AgentSwarm` parallel multi-agent execution (toggled via `/swarm on` or `/swarm <task>`).
@@ -94,7 +104,7 @@ slim-kimi acp
 
 - **Non-thrashing compaction hysteresis**: `compaction/strategy.ts` and `compactionRetention.ts` scale `reservedContextSize` proportionally on narrow windows (`min(50000, floor(window * 0.25))` unless explicitly pinned) and retain a hysteresis buffer (`softTarget = floor(triggerTarget * 0.75)`) so runs under `--context-window 64000` do not compact on every consecutive step and break prefix cache.
 - **Retry & streaming resilience**: Preserves `@moonshot-ai/core`'s 10-attempt exponential jitter backoff, HTTP 502/429/503/504 handling, and SSE `unexpected EOF` mid-stream recovery.
-- **Bounded tool output truncation**: `toolResultTruncationService.ts` keeps `HEAD 4096 + TAIL 1024` bytes inline and spills oversized tool outputs to `~/.kimi-code/.../tool-results` outside the project root.
+- **Bounded tool output truncation**: Core result limiters keep inline output bounded and spill oversized tool outputs to `~/.kimi-code/.../tool-results` outside the project root.
 - **Tool scheduling & step limits**: Preserves `toolScheduler.ts` and configurable/high step ceilings with no artificial 64-step limit.
 
 ## Build and verify from source

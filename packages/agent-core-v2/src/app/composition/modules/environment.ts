@@ -1,3 +1,4 @@
+import { IKimiCodeClientConfigService, LocalClientConfigService } from '#/app/kimiCodeClientConfig/kimiCodeClientConfig';
 import { ScopeActivation } from '#/_base/di/scope';
 import {
   AgentEnvironmentService,
@@ -7,6 +8,14 @@ import {
 } from '#/agent/environmentBinding/agentEnvironment';
 import { IAgentEnvironmentBindingService } from '#/agent/environmentBinding/environmentBinding';
 import { AgentEnvironmentBindingService } from '#/agent/environmentBinding/environmentBindingService';
+import {
+  AgentEnvironmentSnapshotReminderService,
+  IAgentEnvironmentSnapshotReminderService,
+} from '#/agent/environmentBinding/environmentSnapshotReminder';
+import {
+  AgentWorkspaceDirsReminderService,
+  IAgentWorkspaceDirsReminderService,
+} from '#/agent/environmentBinding/workspaceDirsReminder';
 import type { CompositionModule } from '#/app/composition/module';
 import { IBashParserService } from '#/app/bashParser/bashParser';
 import { BashParserService } from '#/app/bashParser/bashParserService';
@@ -18,8 +27,8 @@ import { IEnvironmentDeclarationService } from '#/app/environmentDeclaration/env
 import { EnvironmentDeclarationService } from '#/app/environmentDeclaration/environmentDeclarationService';
 import { IHostFolderBrowser } from '#/app/hostFolderBrowser/hostFolderBrowser';
 import { HostFolderBrowser } from '#/app/hostFolderBrowser/hostFolderBrowserService';
-import { IRegionService } from '#/app/region/region';
-import { RegionService } from '#/app/region/regionService';
+import { IRegionService } from '#/features/serviceRegion/serviceRegion';
+import { RegionService } from '#/features/serviceRegion/service';
 import { HostClockService } from '#/os/backends/node-local/hostClockService';
 import { HostEnvironmentService } from '#/os/backends/node-local/hostEnvironmentService';
 import { HostFileSystem } from '#/os/backends/node-local/hostFsService';
@@ -42,6 +51,7 @@ export function environmentModule(): CompositionModule {
       add(ICapabilityService, CapabilityService, ScopeActivation.OnScopeCreated, 'capability');
       add(IBashParserService, BashParserService, ScopeActivation.OnScopeCreated, 'bashParser');
       add(IHostFolderBrowser, HostFolderBrowser, ScopeActivation.OnScopeCreated, 'hostFolderBrowser');
+      add(IKimiCodeClientConfigService, LocalClientConfigService, ScopeActivation.OnScopeCreated, 'localClientConfig');
       add(IRegionService, RegionService, ScopeActivation.OnScopeCreated, 'region');
     },
     session: (add) => {
@@ -50,6 +60,8 @@ export function environmentModule(): CompositionModule {
     agent: (add) => {
       add(IAgentEnvironmentService, AgentEnvironmentService, ScopeActivation.OnScopeCreated, 'agentEnvironmentBinding');
       add(IAgentEnvironmentBindingService, AgentEnvironmentBindingService, ScopeActivation.OnScopeCreated, 'agentEnvironmentBinding');
+      add(IAgentEnvironmentSnapshotReminderService, AgentEnvironmentSnapshotReminderService, ScopeActivation.OnScopeCreated, 'agentEnvironmentBinding');
+      add(IAgentWorkspaceDirsReminderService, AgentWorkspaceDirsReminderService, ScopeActivation.OnScopeCreated, 'agentEnvironmentBinding');
     },
   };
 }
